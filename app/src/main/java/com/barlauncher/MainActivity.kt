@@ -94,7 +94,7 @@ class MainActivity : Activity() {
 
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
-        val rows = ((dm.heightPixels - dp(48) - dp(100)) / dp(rowHeight)).coerceAtLeast(3)
+        val rows = ((dm.heightPixels - dp(110) - dp(100)) / dp(rowHeight)).coerceAtLeast(3)
         val pages = apps.chunked(rows * 4)
 
         val pager = SmoothPager(this)
@@ -106,7 +106,7 @@ class MainActivity : Activity() {
         for (page in pages) {
             val pageView = LinearLayout(this)
             pageView.orientation = LinearLayout.VERTICAL
-            pageView.setPadding(dp(8), dp(48), dp(8), 0)
+            pageView.setPadding(dp(8), dp(110), dp(8), 0)
             for (rowApps in page.chunked(4)) {
                 val r = LinearLayout(this)
                 r.orientation = LinearLayout.HORIZONTAL
