@@ -2,19 +2,27 @@ package com.barlauncher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,6 +32,7 @@ class MainActivity : Activity() {
     private val iconSize = 46
     private val rowHeight = 82
     private var pendingRefresh = false
+    private var searchBox: EditText? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -47,6 +56,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideNav()
+        searchBox?.setText("")
+        searchBox?.clearFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
         if (pendingRefresh) {
             pendingRefresh = false
             recreate()
@@ -184,6 +197,70 @@ class MainActivity : Activity() {
         updateDots(0)
         pager.onPage = updateDots
 
+        val results = LinearLayout(this)
+        results.orientation = LinearLayout.VERTICAL
+        results.setPadding(dp(8), 0, dp(8), 0)
+        results.visibility = View.GONE
+
+        val search = EditText(this)
+        searchBox = search
+        search.hint = "ابحث عن تطبيق"
+        search.setHintTextColor(Color.parseColor("#AAFFFFFF"))
+        search.setTextColor(Color.WHITE)
+        search.textSize = 14f
+        search.isSingleLine = true
+        search.inputType = InputType.TYPE_CLASS_TEXT
+        search.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        search.setPadding(dp(18), 0, dp(18), 0)
+        val sbg = GradientDrawable()
+        sbg.setColor(Color.parseColor("#80000000"))
+        sbg.cornerRadius = dp(22).toFloat()
+        search.background = sbg
+
+        val matches = { q: String ->
+            apps.filter { it.loadLabel(pm).toString().contains(q.trim(), ignoreCase = true) }
+        }
+
+        val applyFilter = { q: String ->
+            results.removeAllViews()
+            if (q.isBlank()) {
+                results.visibility = View.GONE
+                pager.visibility = View.VISIBLE
+                dots.visibility = View.VISIBLE
+            } else {
+                for (rowApps in matches(q).take(16).chunked(4)) {
+                    val r = LinearLayout(this)
+                    r.orientation = LinearLayout.HORIZONTAL
+                    r.layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight)
+                    )
+                    for (a in rowApps) r.addView(cell(a))
+                    for (i in rowApps.size until 4) {
+                        r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                    }
+                    results.addView(r)
+                }
+                results.visibility = View.VISIBLE
+                pager.visibility = View.INVISIBLE
+                dots.visibility = View.INVISIBLE
+            }
+        }
+
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                applyFilter(s?.toString() ?: "")
+            }
+        })
+        search.setOnEditorActionListener { v, _, _ ->
+            val first = matches(v.text.toString()).firstOrNull()
+            if (first != null) {
+                pm.getLaunchIntentForPackage(first.activityInfo.packageName)?.let { startActivity(it) }
+            }
+            true
+        }
+
         val root = FrameLayout(this)
         root.addView(
             pager,
@@ -199,6 +276,17 @@ class MainActivity : Activity() {
         )
         dlp.setMargins(0, 0, 0, dp(40))
         root.addView(dots, dlp)
+
+        val rlp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        rlp.setMargins(0, dp(110), 0, 0)
+        root.addView(results, rlp)
+
+        val slp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
+        slp.setMargins(dp(20), dp(48), dp(20), 0)
+        root.addView(search, slp)
 
         setContentView(root)
         hideNav()
