@@ -13,15 +13,23 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
+    private lateinit var bar: MediaBar
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onBackPressed() {
+    }
+
+    override fun onResume() {
+        super.onResume()
+        bar.refresh()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,7 +47,7 @@ class MainActivity : Activity() {
         grid.numColumns = 4
         grid.verticalSpacing = dp(8)
         grid.setBackgroundColor(Color.TRANSPARENT)
-        grid.setPadding(dp(8), dp(48), dp(8), dp(24))
+        grid.setPadding(dp(8), dp(48), dp(8), dp(100))
         grid.clipToPadding = false
         grid.selector = ColorDrawable(Color.TRANSPARENT)
         grid.adapter = object : BaseAdapter() {
@@ -83,6 +91,23 @@ class MainActivity : Activity() {
             val pkg = apps[position].activityInfo.packageName
             pm.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
         }
-        setContentView(grid)
+
+        bar = MediaBar(this)
+        val root = FrameLayout(this)
+        root.addView(
+            grid,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        )
+        lp.setMargins(dp(16), 0, dp(16), dp(20))
+        root.addView(bar, lp)
+        setContentView(root)
     }
 }
