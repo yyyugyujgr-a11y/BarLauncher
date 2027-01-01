@@ -7,11 +7,16 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -90,6 +95,50 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         build()
     }
 
+    private fun vibLevel(key: String): Int {
+        return try {
+            Settings.System.getInt(context.contentResolver, key, 2)
+        } catch (e: Exception) {
+            2
+        }
+    }
+
+    private fun levelName(v: Int): String {
+        return when (v) {
+            0 -> "إيقاف"
+            1 -> "ضعيف"
+            2 -> "متوسط"
+            else -> "قوي"
+        }
+    }
+
+    private fun cycleVib(key: String, usage: Int) {
+        if (!Settings.System.canWrite(context)) {
+            try {
+                val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                i.data = Uri.parse("package:" + context.packageName)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(i)
+            } catch (e: Exception) {
+            }
+            onClose()
+            return
+        }
+        val cur = vibLevel(key)
+        val next = if (cur >= 3 || cur < 1) 1 else cur + 1
+        try {
+            Settings.System.putInt(context.contentResolver, key, next)
+        } catch (e: Exception) {
+        }
+        try {
+            val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val attrs = AudioAttributes.Builder().setUsage(usage).build()
+            vib.vibrate(VibrationEffect.createOneShot(350, VibrationEffect.DEFAULT_AMPLITUDE), attrs)
+        } catch (e: Exception) {
+        }
+        build()
+    }
+
     private fun tile(icon: String, label: String, active: Boolean, click: () -> Unit): LinearLayout {
         val t = LinearLayout(context)
         t.orientation = VERTICAL
@@ -117,7 +166,15 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         return t
     }
 
-    private fun row(vararg tiles: LinearLayout): LinearLayout {
+    private fun spacer(): View {
+        val v = View(context)
+        val lp = LayoutParams(0, dp(74), 1f)
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+        v.layoutParams = lp
+        return v
+    }
+
+    private fun row(vararg tiles: View): LinearLayout {
         val r = LinearLayout(context)
         r.orientation = HORIZONTAL
         for (t in tiles) r.addView(t)
@@ -137,6 +194,8 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
             AudioManager.RINGER_MODE_VIBRATE -> "اهتزاز"
             else -> "صامت"
         }
+        val ringKey = "ring_vibration_intensity"
+        val notifKey = "notification_vibration_intensity"
 
         addView(
             row(
@@ -152,6 +211,18 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
                 tile("📍", "الموقع", false) { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
                 tile("🌐", "الشبكة", false) { open(Settings.ACTION_WIRELESS_SETTINGS) },
                 tile("⚙", "الإعدادات", false) { open(Settings.ACTION_SETTINGS) }
+            )
+        )
+        addView(
+            row(
+                tile("📞", "رنين: " + levelName(vibLevel(ringKey)), false) {
+                    cycleVib(ringKey, AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                },
+                tile("💬", "إشعار: " + levelName(vibLevel(notifKey)), false) {
+                    cycleVib(notifKey, AudioAttributes.USAGE_NOTIFICATION)
+                },
+                spacer(),
+                spacer()
             )
         )
     }
