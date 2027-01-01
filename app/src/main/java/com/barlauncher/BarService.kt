@@ -28,12 +28,17 @@ class BarService : AccessibilityService() {
     private val overlays = mutableListOf<View>()
     private var music: MediaBar? = null
     private var appsPanel: View? = null
+    private var pill: View? = null
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { hideMusic() }
     private val hideAppsTask = Runnable { hideApps() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun refreshHandle() {
+        pill?.visibility = if (Prefs.handleVisible(this)) View.VISIBLE else View.INVISIBLE
+    }
 
     private fun hideMusic() {
         handler.removeCallbacks(hideTask)
@@ -76,7 +81,7 @@ class BarService : AccessibilityService() {
         lp.y = dp(40)
         wm.addView(bar, lp)
         music = bar
-        handler.postDelayed(hideTask, 6000)
+        handler.postDelayed(hideTask, Prefs.musicSeconds(this) * 1000L)
     }
 
     private fun showApps() {
@@ -93,7 +98,7 @@ class BarService : AccessibilityService() {
         panel.background = bg
 
         var count = 0
-        for (p in recent.take(5)) {
+        for (p in recent.take(Prefs.appsCount(this))) {
             try {
                 val label = pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString()
                 val icon = ImageView(this)
@@ -185,12 +190,14 @@ class BarService : AccessibilityService() {
     private fun addHandle() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val box = FrameLayout(this)
-        val pill = View(this)
+        val p = View(this)
         val bg = GradientDrawable()
         bg.setColor(Color.parseColor("#B3FFFFFF"))
         bg.cornerRadius = dp(3).toFloat()
-        pill.background = bg
-        box.addView(pill, FrameLayout.LayoutParams(dp(110), dp(5), Gravity.CENTER))
+        p.background = bg
+        box.addView(p, FrameLayout.LayoutParams(dp(110), dp(5), Gravity.CENTER))
+        pill = p
+        refreshHandle()
 
         var startY = 0f
         var done = false
@@ -219,7 +226,7 @@ class BarService : AccessibilityService() {
             } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
                 val up = startY - e.rawY
                 if (Math.abs(up) > dp(8)) moved = true
-                if (!done && up > dp(30)) {
+                if (!done && up > dp(Prefs.swipeDistance(this))) {
                     done = true
                     hideMusic()
                     hideApps()
@@ -253,6 +260,7 @@ class BarService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        refreshHandle()
         val p = event.packageName?.toString() ?: return
         if (p == packageName) return
         if (packageManager.getLaunchIntentForPackage(p) == null) return
@@ -266,6 +274,7 @@ class BarService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        pill = null
         hideMusic()
         hideApps()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
