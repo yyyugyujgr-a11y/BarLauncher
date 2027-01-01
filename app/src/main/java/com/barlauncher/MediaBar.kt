@@ -73,7 +73,7 @@ class MediaBar(context: Context) : LinearLayout(context) {
         orientation = VERTICAL
         setPadding(dp(20), dp(16), dp(20), dp(14))
         val bg = GradientDrawable()
-        bg.setColor(Color.parseColor("#EB141414"))
+        bg.setColor(Color.argb(Prefs.panelOpacity(context) * 255 / 100, 20, 20, 20))
         bg.cornerRadius = dp(32).toFloat()
         bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
         background = bg
