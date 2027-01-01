@@ -20,15 +20,20 @@ class SmoothPager(ctx: Context) : HorizontalScrollView(ctx) {
         overScrollMode = OVER_SCROLL_NEVER
     }
 
+    override fun fling(velocityX: Int) {
+    }
+
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
             anim?.cancel()
             startX = scrollX
             tracker?.recycle()
             tracker = VelocityTracker.obtain()
         }
         tracker?.addMovement(ev)
-        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+        val handled = super.onTouchEvent(ev)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             tracker?.computeCurrentVelocity(1000)
             val vx = tracker?.xVelocity ?: 0f
             tracker?.recycle()
@@ -43,9 +48,8 @@ class SmoothPager(ctx: Context) : HorizontalScrollView(ctx) {
             anim?.duration = 220
             anim?.interpolator = DecelerateInterpolator()
             anim?.start()
-            return true
         }
-        return super.onTouchEvent(ev)
+        return handled
     }
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
