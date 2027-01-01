@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -21,20 +23,28 @@ class BarService : AccessibilityService() {
 
     private val overlays = mutableListOf<View>()
     private var music: MediaBar? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideTask = Runnable { hideMusic() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun toggleMusic() {
+    private fun hideMusic() {
+        handler.removeCallbacks(hideTask)
+        val m = music ?: return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val m = music
-        if (m != null) {
-            try {
-                wm.removeView(m)
-            } catch (e: Exception) {
-            }
-            music = null
+        try {
+            wm.removeView(m)
+        } catch (e: Exception) {
+        }
+        music = null
+    }
+
+    private fun toggleMusic() {
+        if (music != null) {
+            hideMusic()
             return
         }
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val bar = MediaBar(this)
         val lp = WindowManager.LayoutParams(
             resources.displayMetrics.widthPixels - dp(32),
@@ -47,6 +57,7 @@ class BarService : AccessibilityService() {
         lp.y = dp(40)
         wm.addView(bar, lp)
         music = bar
+        handler.postDelayed(hideTask, 6000)
     }
 
     private fun addEdge(side: Int, inward: Int) {
@@ -108,6 +119,7 @@ class BarService : AccessibilityService() {
             } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
                 if (!done && (startY - e.rawY) > dp(50)) {
                     done = true
+                    hideMusic()
                     performGlobalAction(GLOBAL_ACTION_HOME)
                 }
             }
@@ -140,6 +152,7 @@ class BarService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        hideMusic()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         for (v in overlays) {
             try {
@@ -148,13 +161,6 @@ class BarService : AccessibilityService() {
             }
         }
         overlays.clear()
-        music?.let {
-            try {
-                wm.removeView(it)
-            } catch (e: Exception) {
-            }
-        }
-        music = null
         return super.onUnbind(intent)
     }
 }
