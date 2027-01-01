@@ -30,11 +30,13 @@ class BarService : AccessibilityService() {
     private val overlays = mutableListOf<View>()
     private var music: MediaBar? = null
     private var appsPanel: View? = null
+    private var quickPanel: View? = null
     private var pill: View? = null
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { hideMusic() }
     private val hideAppsTask = Runnable { hideApps() }
+    private val hideQuickTask = Runnable { hideQuick() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -64,12 +66,53 @@ class BarService : AccessibilityService() {
         appsPanel = null
     }
 
+    private fun hideQuick() {
+        handler.removeCallbacks(hideQuickTask)
+        val q = quickPanel ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try {
+            wm.removeView(q)
+        } catch (e: Exception) {
+        }
+        quickPanel = null
+    }
+
+    private fun toggleQuick() {
+        if (quickPanel != null) {
+            hideQuick()
+            return
+        }
+        hideMusic()
+        hideApps()
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val panel = QuickPanel(this) { hideQuick() }
+        panel.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) hideQuick()
+            false
+        }
+        val lp = WindowManager.LayoutParams(
+            resources.displayMetrics.widthPixels - dp(32),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        lp.y = dp(40)
+        wm.addView(panel, lp)
+        quickPanel = panel
+        handler.postDelayed(hideQuickTask, 10000)
+    }
+
     private fun toggleMusic() {
         if (music != null) {
             hideMusic()
             return
         }
         hideApps()
+        hideQuick()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val bar = MediaBar(this)
         val lp = WindowManager.LayoutParams(
@@ -89,6 +132,7 @@ class BarService : AccessibilityService() {
     private fun showApps() {
         hideMusic()
         hideApps()
+        hideQuick()
         val pm = packageManager
         val circle = Prefs.circleIcons(this)
         val labels = Prefs.showLabels(this)
@@ -222,6 +266,11 @@ class BarService : AccessibilityService() {
         val detector = GestureDetector(
             this,
             object : GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (!done && !moved) toggleQuick()
+                    return true
+                }
+
                 override fun onDoubleTap(e: MotionEvent): Boolean {
                     if (!done && !moved) toggleMusic()
                     return true
@@ -246,6 +295,7 @@ class BarService : AccessibilityService() {
                     done = true
                     hideMusic()
                     hideApps()
+                    hideQuick()
                     performGlobalAction(GLOBAL_ACTION_HOME)
                 }
             }
@@ -293,6 +343,7 @@ class BarService : AccessibilityService() {
         pill = null
         hideMusic()
         hideApps()
+        hideQuick()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         for (v in overlays) {
             try {
