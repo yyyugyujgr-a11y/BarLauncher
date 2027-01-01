@@ -6,8 +6,10 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
@@ -18,8 +20,34 @@ class BarService : AccessibilityService() {
     }
 
     private val overlays = mutableListOf<View>()
+    private var music: MediaBar? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun toggleMusic() {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val m = music
+        if (m != null) {
+            try {
+                wm.removeView(m)
+            } catch (e: Exception) {
+            }
+            music = null
+            return
+        }
+        val bar = MediaBar(this)
+        val lp = WindowManager.LayoutParams(
+            resources.displayMetrics.widthPixels - dp(32),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        lp.y = dp(40)
+        wm.addView(bar, lp)
+        music = bar
+    }
 
     private fun addEdge(side: Int, inward: Int) {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -60,9 +88,20 @@ class BarService : AccessibilityService() {
         pill.background = bg
         box.addView(pill, FrameLayout.LayoutParams(dp(110), dp(5), Gravity.CENTER))
 
+        val detector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    toggleMusic()
+                    return true
+                }
+            }
+        )
+
         var startY = 0f
         var done = false
         box.setOnTouchListener { _, e ->
+            detector.onTouchEvent(e)
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                 startY = e.rawY
                 done = false
@@ -109,6 +148,13 @@ class BarService : AccessibilityService() {
             }
         }
         overlays.clear()
+        music?.let {
+            try {
+                wm.removeView(it)
+            } catch (e: Exception) {
+            }
+        }
+        music = null
         return super.onUnbind(intent)
     }
 }
