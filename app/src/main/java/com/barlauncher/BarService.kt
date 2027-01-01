@@ -192,29 +192,34 @@ class BarService : AccessibilityService() {
         pill.background = bg
         box.addView(pill, FrameLayout.LayoutParams(dp(110), dp(5), Gravity.CENTER))
 
+        var startY = 0f
+        var done = false
+        var moved = false
+
         val detector = GestureDetector(
             this,
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onDoubleTap(e: MotionEvent): Boolean {
-                    toggleMusic()
+                    if (!done && !moved) toggleMusic()
                     return true
                 }
 
                 override fun onLongPress(e: MotionEvent) {
-                    showApps()
+                    if (!done && !moved) showApps()
                 }
             }
         )
 
-        var startY = 0f
-        var done = false
         box.setOnTouchListener { _, e ->
             detector.onTouchEvent(e)
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                 startY = e.rawY
                 done = false
+                moved = false
             } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
-                if (!done && (startY - e.rawY) > dp(50)) {
+                val up = startY - e.rawY
+                if (Math.abs(up) > dp(8)) moved = true
+                if (!done && up > dp(30)) {
                     done = true
                     hideMusic()
                     hideApps()
