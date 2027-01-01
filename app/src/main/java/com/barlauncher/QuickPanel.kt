@@ -119,19 +119,18 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
             val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             val amp = vib.hasAmplitudeControl()
             val attrs = AudioAttributes.Builder().setUsage(usage).build()
-            val effect = if (amp) {
-                val a = when (next) {
-                    1 -> 60
-                    2 -> 140
-                    else -> 255
+            val effect = if (next == 3) {
+                val t = longArrayOf(0, 500, 100, 500, 100, 500)
+                if (amp) {
+                    VibrationEffect.createWaveform(t, intArrayOf(0, 255, 0, 255, 0, 255), -1)
+                } else {
+                    VibrationEffect.createWaveform(t, -1)
                 }
+            } else if (amp) {
+                val a = if (next == 1) 60 else 140
                 VibrationEffect.createOneShot(400, a)
             } else {
-                val d = when (next) {
-                    1 -> 80L
-                    2 -> 250L
-                    else -> 600L
-                }
+                val d = if (next == 1) 80L else 250L
                 VibrationEffect.createOneShot(d, VibrationEffect.DEFAULT_AMPLITUDE)
             }
             vib.vibrate(effect, attrs)
