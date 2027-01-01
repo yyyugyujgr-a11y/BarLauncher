@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bar_service_desc">يتيح لـ BarLauncher عرض الشريط فوق التطبيقات وتنفيذ الرجوع والرئيسية.</string>
+</resources>
