@@ -113,7 +113,7 @@ class MainActivity : Activity() {
         val rows = ((dm.heightPixels - dp(48) - dp(170)) / dp(96)).coerceAtLeast(3)
         val pages = apps.chunked(rows * 4)
 
-        val pager = PagerScroll(this)
+        val pager = SmoothPager(this)
         pager.pageWidth = screenW
         pager.pageCount = pages.size
 
