@@ -27,6 +27,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="إعدادات اللانشر" />
+
         <service
             android:name=".MediaListener"
             android:exported="true"
