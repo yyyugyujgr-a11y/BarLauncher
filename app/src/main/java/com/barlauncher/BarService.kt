@@ -106,6 +106,11 @@ class BarService : AccessibilityService() {
                     toggleMusic()
                     return true
                 }
+
+                override fun onLongPress(e: MotionEvent) {
+                    hideMusic()
+                    performGlobalAction(GLOBAL_ACTION_RECENTS)
+                }
             }
         )
 
