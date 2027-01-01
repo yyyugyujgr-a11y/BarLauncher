@@ -20,6 +20,9 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var bar: MediaBar
 
+    private val iconSize = 46
+    private val rowHeight = 82
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onBackPressed() {
@@ -39,10 +42,10 @@ class MainActivity : Activity() {
 
         val icon = ImageView(this)
         icon.setImageDrawable(app.loadIcon(pm))
-        icon.layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+        icon.layoutParams = LinearLayout.LayoutParams(dp(iconSize), dp(iconSize))
         icon.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(13).toFloat())
+                outline.setRoundRect(0, 0, view.width, view.height, dp(11).toFloat())
             }
         }
         icon.clipToOutline = true
@@ -51,10 +54,10 @@ class MainActivity : Activity() {
         label.text = app.loadLabel(pm)
         label.setTextColor(Color.WHITE)
         label.setShadowLayer(4f, 0f, 1f, Color.BLACK)
-        label.textSize = 11f
+        label.textSize = 10f
         label.maxLines = 1
         label.gravity = Gravity.CENTER
-        label.setPadding(0, dp(6), 0, 0)
+        label.setPadding(0, dp(5), 0, 0)
 
         box.addView(icon)
         box.addView(label)
@@ -79,7 +82,7 @@ class MainActivity : Activity() {
 
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
-        val rows = ((dm.heightPixels - dp(48) - dp(170)) / dp(96)).coerceAtLeast(3)
+        val rows = ((dm.heightPixels - dp(48) - dp(170)) / dp(rowHeight)).coerceAtLeast(3)
         val pages = apps.chunked(rows * 4)
 
         val pager = SmoothPager(this)
@@ -96,7 +99,7 @@ class MainActivity : Activity() {
                 val r = LinearLayout(this)
                 r.orientation = LinearLayout.HORIZONTAL
                 r.layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(96)
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight)
                 )
                 for (a in rowApps) r.addView(cell(a))
                 for (i in rowApps.size until 4) {
