@@ -3,6 +3,7 @@ package com.barlauncher
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -13,6 +14,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
@@ -88,12 +90,14 @@ class BarService : AccessibilityService() {
         hideMusic()
         hideApps()
         val pm = packageManager
+        val circle = Prefs.circleIcons(this)
+        val labels = Prefs.showLabels(this)
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.HORIZONTAL
         panel.gravity = Gravity.CENTER
         panel.setPadding(dp(12), dp(10), dp(12), dp(10))
         val bg = GradientDrawable()
-        bg.setColor(Color.parseColor("#E6222222"))
+        bg.setColor(Color.argb(Prefs.panelOpacity(this) * 255 / 100, 34, 34, 34))
         bg.cornerRadius = dp(24).toFloat()
         panel.background = bg
 
@@ -103,19 +107,31 @@ class BarService : AccessibilityService() {
                 val label = pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString()
                 val icon = ImageView(this)
                 icon.setImageDrawable(pm.getApplicationIcon(p))
-                val name = TextView(this)
-                name.text = label
-                name.setTextColor(Color.WHITE)
-                name.textSize = 10f
-                name.maxLines = 1
-                name.ellipsize = TextUtils.TruncateAt.END
-                name.gravity = Gravity.CENTER
+                icon.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        if (circle) {
+                            outline.setOval(0, 0, view.width, view.height)
+                        } else {
+                            outline.setRoundRect(0, 0, view.width, view.height, dp(11).toFloat())
+                        }
+                    }
+                }
+                icon.clipToOutline = true
                 val cell = LinearLayout(this)
                 cell.orientation = LinearLayout.VERTICAL
                 cell.gravity = Gravity.CENTER_HORIZONTAL
                 cell.setPadding(dp(4), dp(2), dp(4), dp(2))
                 cell.addView(icon, LinearLayout.LayoutParams(dp(46), dp(46)))
-                cell.addView(name, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+                if (labels) {
+                    val name = TextView(this)
+                    name.text = label
+                    name.setTextColor(Color.WHITE)
+                    name.textSize = 10f
+                    name.maxLines = 1
+                    name.ellipsize = TextUtils.TruncateAt.END
+                    name.gravity = Gravity.CENTER
+                    cell.addView(name, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
                 cell.setOnClickListener {
                     val i = pm.getLaunchIntentForPackage(p)
                     hideApps()
