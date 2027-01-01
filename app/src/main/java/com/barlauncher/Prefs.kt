@@ -15,6 +15,11 @@ object Prefs {
     fun handleVisible(c: Context) = sp(c).getBoolean("handleVisible", true)
     fun swipeDistance(c: Context) = sp(c).getInt("swipeDistance", 30)
 
+    fun showLabels(c: Context) = sp(c).getBoolean("showLabels", true)
+    fun circleIcons(c: Context) = sp(c).getBoolean("circleIcons", false)
+    fun panelOpacity(c: Context) = sp(c).getInt("panelOpacity", 90)
+    fun showSearch(c: Context) = sp(c).getBoolean("showSearch", true)
+
     fun setInt(c: Context, key: String, value: Int) {
         sp(c).edit().putInt(key, value).apply()
     }
