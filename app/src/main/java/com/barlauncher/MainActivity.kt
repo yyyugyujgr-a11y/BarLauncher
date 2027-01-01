@@ -4,11 +4,13 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.WindowManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.GridView
@@ -19,8 +21,14 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    override fun onBackPressed() {
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
         val pm = packageManager
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(query, 0)
@@ -30,10 +38,10 @@ class MainActivity : Activity() {
         val grid = GridView(this)
         grid.numColumns = 4
         grid.verticalSpacing = dp(8)
-        grid.setBackgroundColor(Color.BLACK)
+        grid.setBackgroundColor(Color.TRANSPARENT)
         grid.setPadding(dp(8), dp(48), dp(8), dp(24))
         grid.clipToPadding = false
-        grid.selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        grid.selector = ColorDrawable(Color.TRANSPARENT)
         grid.adapter = object : BaseAdapter() {
             override fun getCount() = apps.size
             override fun getItem(position: Int) = apps[position]
@@ -60,6 +68,7 @@ class MainActivity : Activity() {
                 val label = TextView(this@MainActivity)
                 label.text = app.loadLabel(pm)
                 label.setTextColor(Color.WHITE)
+                label.setShadowLayer(4f, 0f, 1f, Color.BLACK)
                 label.textSize = 11f
                 label.maxLines = 1
                 label.gravity = Gravity.CENTER
