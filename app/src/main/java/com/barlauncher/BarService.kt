@@ -7,6 +7,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -15,6 +16,9 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 
 class BarService : AccessibilityService() {
     companion object {
@@ -23,8 +27,11 @@ class BarService : AccessibilityService() {
 
     private val overlays = mutableListOf<View>()
     private var music: MediaBar? = null
+    private var appsPanel: View? = null
+    private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { hideMusic() }
+    private val hideAppsTask = Runnable { hideApps() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -39,11 +46,23 @@ class BarService : AccessibilityService() {
         music = null
     }
 
+    private fun hideApps() {
+        handler.removeCallbacks(hideAppsTask)
+        val p = appsPanel ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try {
+            wm.removeView(p)
+        } catch (e: Exception) {
+        }
+        appsPanel = null
+    }
+
     private fun toggleMusic() {
         if (music != null) {
             hideMusic()
             return
         }
+        hideApps()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val bar = MediaBar(this)
         val lp = WindowManager.LayoutParams(
@@ -58,6 +77,80 @@ class BarService : AccessibilityService() {
         wm.addView(bar, lp)
         music = bar
         handler.postDelayed(hideTask, 6000)
+    }
+
+    private fun showApps() {
+        hideMusic()
+        hideApps()
+        val pm = packageManager
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.HORIZONTAL
+        panel.gravity = Gravity.CENTER
+        panel.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val bg = GradientDrawable()
+        bg.setColor(Color.parseColor("#E6222222"))
+        bg.cornerRadius = dp(24).toFloat()
+        panel.background = bg
+
+        var count = 0
+        for (p in recent.take(5)) {
+            try {
+                val label = pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString()
+                val icon = ImageView(this)
+                icon.setImageDrawable(pm.getApplicationIcon(p))
+                val name = TextView(this)
+                name.text = label
+                name.setTextColor(Color.WHITE)
+                name.textSize = 10f
+                name.maxLines = 1
+                name.ellipsize = TextUtils.TruncateAt.END
+                name.gravity = Gravity.CENTER
+                val cell = LinearLayout(this)
+                cell.orientation = LinearLayout.VERTICAL
+                cell.gravity = Gravity.CENTER_HORIZONTAL
+                cell.setPadding(dp(4), dp(2), dp(4), dp(2))
+                cell.addView(icon, LinearLayout.LayoutParams(dp(46), dp(46)))
+                cell.addView(name, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+                cell.setOnClickListener {
+                    val i = pm.getLaunchIntentForPackage(p)
+                    hideApps()
+                    if (i != null) {
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(i)
+                    }
+                }
+                panel.addView(cell)
+                count++
+            } catch (e: Exception) {
+            }
+        }
+        if (count == 0) {
+            val t = TextView(this)
+            t.text = "لا توجد تطبيقات بعد"
+            t.setTextColor(Color.WHITE)
+            t.textSize = 13f
+            panel.addView(t)
+        }
+        panel.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) hideApps()
+            false
+        }
+
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val lp = WindowManager.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        lp.y = dp(40)
+        wm.addView(panel, lp)
+        appsPanel = panel
+        handler.postDelayed(hideAppsTask, 8000)
     }
 
     private fun addEdge(side: Int, inward: Int) {
@@ -108,8 +201,7 @@ class BarService : AccessibilityService() {
                 }
 
                 override fun onLongPress(e: MotionEvent) {
-                    hideMusic()
-                    performGlobalAction(GLOBAL_ACTION_RECENTS)
+                    showApps()
                 }
             }
         )
@@ -125,6 +217,7 @@ class BarService : AccessibilityService() {
                 if (!done && (startY - e.rawY) > dp(50)) {
                     done = true
                     hideMusic()
+                    hideApps()
                     performGlobalAction(GLOBAL_ACTION_HOME)
                 }
             }
@@ -144,12 +237,23 @@ class BarService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        val info = serviceInfo
+        info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        serviceInfo = info
         addEdge(Gravity.LEFT, 1)
         addEdge(Gravity.RIGHT, -1)
         addHandle()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val p = event.packageName?.toString() ?: return
+        if (p == packageName) return
+        if (packageManager.getLaunchIntentForPackage(p) == null) return
+        recent.remove(p)
+        recent.add(0, p)
+        while (recent.size > 8) recent.removeAt(recent.size - 1)
     }
 
     override fun onInterrupt() {
@@ -158,6 +262,7 @@ class BarService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
         hideMusic()
+        hideApps()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         for (v in overlays) {
             try {
