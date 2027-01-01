@@ -1,7 +1,6 @@
 package com.barlauncher
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.graphics.Color
@@ -9,46 +8,14 @@ import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-
-class PagerScroll(ctx: Context) : HorizontalScrollView(ctx) {
-    var pageWidth = 0
-    var pageCount = 1
-    var startX = 0
-    var onPage: (Int) -> Unit = {}
-
-    init {
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = OVER_SCROLL_NEVER
-    }
-
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) startX = scrollX
-        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-            val d = scrollX - startX
-            var page = Math.round(startX.toFloat() / pageWidth)
-            if (d > pageWidth / 8) page++ else if (d < -pageWidth / 8) page--
-            page = page.coerceIn(0, pageCount - 1)
-            smoothScrollTo(page * pageWidth, 0)
-            return true
-        }
-        return super.onTouchEvent(ev)
-    }
-
-    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
-        super.onScrollChanged(l, t, oldl, oldt)
-        if (pageWidth > 0) onPage(Math.round(l.toFloat() / pageWidth))
-    }
-}
 
 class MainActivity : Activity() {
     private lateinit var bar: MediaBar
@@ -191,6 +158,16 @@ class MainActivity : Activity() {
         )
         lp.setMargins(dp(16), 0, dp(16), dp(20))
         root.addView(bar, lp)
+
         setContentView(root)
+        val hideNav = {
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
+        hideNav()
+        window.decorView.setOnSystemUiVisibilityChangeListener { hideNav() }
     }
 }
