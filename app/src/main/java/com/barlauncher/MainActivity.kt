@@ -29,7 +29,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
-    private val iconSize = 46
+    private val iconSize get() = Prefs.iconSize(this)
+    private val cols get() = Prefs.columns(this)
+    private val topMargin get() = Prefs.topMargin(this)
     private val rowHeight = 82
     private var pendingRefresh = false
     private var searchBox: EditText? = null
@@ -99,7 +101,7 @@ class MainActivity : Activity() {
         icon.layoutParams = LinearLayout.LayoutParams(dp(iconSize), dp(iconSize))
         icon.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(11).toFloat())
+                outline.setRoundRect(0, 0, view.width, view.height, dp(iconSize / 4).toFloat())
             }
         }
         icon.clipToOutline = true
@@ -138,10 +140,12 @@ class MainActivity : Activity() {
             .filter { it.activityInfo.packageName != packageName }
             .sortedBy { it.loadLabel(pm).toString().lowercase() }
 
+        val c = cols
+        val top = topMargin
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
-        val rows = ((dm.heightPixels - dp(110) - dp(100)) / dp(rowHeight)).coerceAtLeast(3)
-        val pages = apps.chunked(rows * 4)
+        val rows = ((dm.heightPixels - dp(top) - dp(100)) / dp(rowHeight)).coerceAtLeast(3)
+        val pages = apps.chunked(rows * c)
 
         val pager = SmoothPager(this)
         pager.pageWidth = screenW
@@ -152,15 +156,15 @@ class MainActivity : Activity() {
         for (page in pages) {
             val pageView = LinearLayout(this)
             pageView.orientation = LinearLayout.VERTICAL
-            pageView.setPadding(dp(8), dp(110), dp(8), 0)
-            for (rowApps in page.chunked(4)) {
+            pageView.setPadding(dp(8), dp(top), dp(8), 0)
+            for (rowApps in page.chunked(c)) {
                 val r = LinearLayout(this)
                 r.orientation = LinearLayout.HORIZONTAL
                 r.layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight)
                 )
                 for (a in rowApps) r.addView(cell(a))
-                for (i in rowApps.size until 4) {
+                for (i in rowApps.size until c) {
                     r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
                 }
                 pageView.addView(r)
@@ -228,14 +232,14 @@ class MainActivity : Activity() {
                 pager.visibility = View.VISIBLE
                 dots.visibility = View.VISIBLE
             } else {
-                for (rowApps in matches(q).take(16).chunked(4)) {
+                for (rowApps in matches(q).take(c * 4).chunked(c)) {
                     val r = LinearLayout(this)
                     r.orientation = LinearLayout.HORIZONTAL
                     r.layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight)
                     )
                     for (a in rowApps) r.addView(cell(a))
-                    for (i in rowApps.size until 4) {
+                    for (i in rowApps.size until c) {
                         r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
                     }
                     results.addView(r)
@@ -261,6 +265,20 @@ class MainActivity : Activity() {
             true
         }
 
+        val gear = TextView(this)
+        gear.text = "⚙"
+        gear.textSize = 22f
+        gear.setTextColor(Color.WHITE)
+        gear.gravity = Gravity.CENTER
+        val gbg = GradientDrawable()
+        gbg.setColor(Color.parseColor("#80000000"))
+        gbg.cornerRadius = dp(22).toFloat()
+        gear.background = gbg
+        gear.setOnClickListener {
+            pendingRefresh = true
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         val root = FrameLayout(this)
         root.addView(
             pager,
@@ -281,12 +299,16 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        rlp.setMargins(0, dp(110), 0, 0)
+        rlp.setMargins(0, dp(top), 0, 0)
         root.addView(results, rlp)
 
         val slp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
-        slp.setMargins(dp(20), dp(48), dp(20), 0)
+        slp.setMargins(dp(20), dp(48), dp(72), 0)
         root.addView(search, slp)
+
+        val glp = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.RIGHT)
+        glp.setMargins(0, dp(48), dp(20), 0)
+        root.addView(gear, glp)
 
         setContentView(root)
         hideNav()
