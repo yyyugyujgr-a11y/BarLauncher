@@ -1,12 +1,15 @@
 package com.barlauncher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +23,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private val iconSize = 46
     private val rowHeight = 82
+    private var pendingRefresh = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -43,6 +47,31 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideNav()
+        if (pendingRefresh) {
+            pendingRefresh = false
+            recreate()
+        }
+    }
+
+    private fun appMenu(app: ResolveInfo) {
+        val pkg = app.activityInfo.packageName
+        val name = app.loadLabel(packageManager).toString()
+        val items = arrayOf("معلومات التطبيق", "حذف التطبيق")
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    i.data = Uri.parse("package:$pkg")
+                    startActivity(i)
+                } else {
+                    pendingRefresh = true
+                    val i = Intent(Intent.ACTION_DELETE)
+                    i.data = Uri.parse("package:$pkg")
+                    startActivity(i)
+                }
+            }
+            .show()
     }
 
     private fun cell(app: ResolveInfo): View {
@@ -75,6 +104,10 @@ class MainActivity : Activity() {
         box.addView(label)
         box.setOnClickListener {
             pm.getLaunchIntentForPackage(app.activityInfo.packageName)?.let { startActivity(it) }
+        }
+        box.setOnLongClickListener {
+            appMenu(app)
+            true
         }
         return box
     }
