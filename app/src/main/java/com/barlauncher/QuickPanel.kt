@@ -1,0 +1,158 @@
+package com.barlauncher
+
+import android.bluetooth.BluetoothAdapter
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayout(context) {
+    private var torchOn = false
+    private val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    private val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val handler = Handler(Looper.getMainLooper())
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    init {
+        orientation = VERTICAL
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        val bg = GradientDrawable()
+        bg.setColor(Color.argb(Prefs.panelOpacity(context) * 255 / 100, 20, 20, 20))
+        bg.cornerRadius = dp(28).toFloat()
+        bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+        background = bg
+        build()
+    }
+
+    private fun open(action: String) {
+        try {
+            val i = Intent(action)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(i)
+        } catch (e: Exception) {
+        }
+        onClose()
+    }
+
+    private fun btOn(): Boolean {
+        return try {
+            BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun toggleBt() {
+        try {
+            val a = BluetoothAdapter.getDefaultAdapter()
+            if (a != null) {
+                if (a.isEnabled) a.disable() else a.enable()
+            }
+        } catch (e: Exception) {
+        }
+        handler.postDelayed({ build() }, 700)
+    }
+
+    private fun toggleTorch() {
+        try {
+            val id = cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            if (id != null) {
+                torchOn = !torchOn
+                cm.setTorchMode(id, torchOn)
+            }
+        } catch (e: Exception) {
+            torchOn = false
+        }
+        build()
+    }
+
+    private fun cycleSound() {
+        try {
+            am.ringerMode = when (am.ringerMode) {
+                AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
+                AudioManager.RINGER_MODE_VIBRATE -> AudioManager.RINGER_MODE_SILENT
+                else -> AudioManager.RINGER_MODE_NORMAL
+            }
+        } catch (e: Exception) {
+        }
+        build()
+    }
+
+    private fun tile(icon: String, label: String, active: Boolean, click: () -> Unit): LinearLayout {
+        val t = LinearLayout(context)
+        t.orientation = VERTICAL
+        t.gravity = Gravity.CENTER
+        val bg = GradientDrawable()
+        bg.setColor(if (active) Color.parseColor("#994DD0C4") else Color.parseColor("#33FFFFFF"))
+        bg.cornerRadius = dp(18).toFloat()
+        t.background = bg
+        val i = TextView(context)
+        i.text = icon
+        i.textSize = 22f
+        i.gravity = Gravity.CENTER
+        val l = TextView(context)
+        l.text = label
+        l.textSize = 10f
+        l.setTextColor(Color.WHITE)
+        l.gravity = Gravity.CENTER
+        l.maxLines = 1
+        t.addView(i)
+        t.addView(l)
+        t.setOnClickListener { click() }
+        val lp = LayoutParams(0, dp(74), 1f)
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+        t.layoutParams = lp
+        return t
+    }
+
+    private fun row(vararg tiles: LinearLayout): LinearLayout {
+        val r = LinearLayout(context)
+        r.orientation = HORIZONTAL
+        for (t in tiles) r.addView(t)
+        return r
+    }
+
+    private fun build() {
+        removeAllViews()
+        val mode = am.ringerMode
+        val soundIcon = when (mode) {
+            AudioManager.RINGER_MODE_NORMAL -> "🔔"
+            AudioManager.RINGER_MODE_VIBRATE -> "📳"
+            else -> "🔕"
+        }
+        val soundLabel = when (mode) {
+            AudioManager.RINGER_MODE_NORMAL -> "رنين"
+            AudioManager.RINGER_MODE_VIBRATE -> "اهتزاز"
+            else -> "صامت"
+        }
+
+        addView(
+            row(
+                tile("📶", "Wi-Fi", false) { open(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) },
+                tile("🔵", "بلوتوث", btOn()) { toggleBt() },
+                tile("🔦", "الكشاف", torchOn) { toggleTorch() },
+                tile(soundIcon, soundLabel, mode != AudioManager.RINGER_MODE_NORMAL) { cycleSound() }
+            )
+        )
+        addView(
+            row(
+                tile("✈", "الطيران", false) { open(Settings.ACTION_AIRPLANE_MODE_SETTINGS) },
+                tile("📍", "الموقع", false) { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+                tile("🌐", "الشبكة", false) { open(Settings.ACTION_WIRELESS_SETTINGS) },
+                tile("⚙", "الإعدادات", false) { open(Settings.ACTION_SETTINGS) }
+            )
+        )
+    }
+}
