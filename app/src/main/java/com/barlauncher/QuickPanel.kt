@@ -9,7 +9,6 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -101,16 +100,11 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     }
 
     private fun vibLevel(key: String): Int {
-        return try {
-            Settings.System.getInt(context.contentResolver, key, 2)
-        } catch (e: Exception) {
-            2
-        }
+        return context.getSharedPreferences("barvib", Context.MODE_PRIVATE).getInt(key, 2)
     }
 
     private fun levelName(v: Int): String {
         return when (v) {
-            0 -> "إيقاف"
             1 -> "ضعيف"
             2 -> "متوسط"
             else -> "قوي"
@@ -118,34 +112,30 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     }
 
     private fun cycleVib(key: String, usage: Int) {
-        val can = Settings.System.canWrite(context)
-        if (!can) {
-            say("لا يوجد إذن تعديل الإعدادات")
-            try {
-                val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
-                i.data = Uri.parse("package:" + context.packageName)
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(i)
-            } catch (e: Exception) {
-            }
-            onClose()
-            return
-        }
         val cur = vibLevel(key)
-        val next = if (cur >= 3 || cur < 1) 1 else cur + 1
-        var ok = false
-        var err = ""
-        try {
-            ok = Settings.System.putInt(context.contentResolver, key, next)
-        } catch (e: Exception) {
-            err = e.javaClass.simpleName + " " + (e.message ?: "")
-        }
-        val after = vibLevel(key)
-        say("قبل=" + cur + " كتبت=" + next + " نجح=" + ok + " بعد=" + after + " " + err)
+        val next = if (cur >= 3) 1 else cur + 1
+        context.getSharedPreferences("barvib", Context.MODE_PRIVATE).edit().putInt(key, next).apply()
         try {
             val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val amp = vib.hasAmplitudeControl()
             val attrs = AudioAttributes.Builder().setUsage(usage).build()
-            vib.vibrate(VibrationEffect.createOneShot(350, VibrationEffect.DEFAULT_AMPLITUDE), attrs)
+            val effect = if (amp) {
+                val a = when (next) {
+                    1 -> 60
+                    2 -> 140
+                    else -> 255
+                }
+                VibrationEffect.createOneShot(400, a)
+            } else {
+                val d = when (next) {
+                    1 -> 80L
+                    2 -> 250L
+                    else -> 600L
+                }
+                VibrationEffect.createOneShot(d, VibrationEffect.DEFAULT_AMPLITUDE)
+            }
+            vib.vibrate(effect, attrs)
+            say("القوة: " + levelName(next) + " | يدعم تغيير الشدة: " + amp)
         } catch (e: Exception) {
             say("خطأ اهتزاز: " + (e.message ?: ""))
         }
@@ -207,8 +197,8 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
             AudioManager.RINGER_MODE_VIBRATE -> "اهتزاز"
             else -> "صامت"
         }
-        val ringKey = "ring_vibration_intensity"
-        val notifKey = "notification_vibration_intensity"
+        val ringKey = "ring"
+        val notifKey = "notif"
 
         addView(
             row(
