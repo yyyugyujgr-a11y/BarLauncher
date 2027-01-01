@@ -91,9 +91,11 @@ class MainActivity : Activity() {
 
     private fun cell(app: ResolveInfo): View {
         val pm = packageManager
+        val circle = Prefs.circleIcons(this)
+        val labels = Prefs.showLabels(this)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER_HORIZONTAL
+        box.gravity = if (labels) Gravity.CENTER_HORIZONTAL else Gravity.CENTER
         box.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
 
         val icon = ImageView(this)
@@ -101,22 +103,28 @@ class MainActivity : Activity() {
         icon.layoutParams = LinearLayout.LayoutParams(dp(iconSize), dp(iconSize))
         icon.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(iconSize / 4).toFloat())
+                if (circle) {
+                    outline.setOval(0, 0, view.width, view.height)
+                } else {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(iconSize / 4).toFloat())
+                }
             }
         }
         icon.clipToOutline = true
-
-        val label = TextView(this)
-        label.text = app.loadLabel(pm)
-        label.setTextColor(Color.WHITE)
-        label.setShadowLayer(4f, 0f, 1f, Color.BLACK)
-        label.textSize = 10f
-        label.maxLines = 1
-        label.gravity = Gravity.CENTER
-        label.setPadding(0, dp(5), 0, 0)
-
         box.addView(icon)
-        box.addView(label)
+
+        if (labels) {
+            val label = TextView(this)
+            label.text = app.loadLabel(pm)
+            label.setTextColor(Color.WHITE)
+            label.setShadowLayer(4f, 0f, 1f, Color.BLACK)
+            label.textSize = 10f
+            label.maxLines = 1
+            label.gravity = Gravity.CENTER
+            label.setPadding(0, dp(5), 0, 0)
+            box.addView(label)
+        }
+
         box.setOnClickListener {
             pm.getLaunchIntentForPackage(app.activityInfo.packageName)?.let { startActivity(it) }
         }
@@ -220,6 +228,7 @@ class MainActivity : Activity() {
         sbg.setColor(Color.parseColor("#80000000"))
         sbg.cornerRadius = dp(22).toFloat()
         search.background = sbg
+        if (!Prefs.showSearch(this)) search.visibility = View.GONE
 
         val matches = { q: String ->
             apps.filter { it.loadLabel(pm).toString().contains(q.trim(), ignoreCase = true) }
