@@ -18,8 +18,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
-    private lateinit var bar: MediaBar
-
     private val iconSize = 46
     private val rowHeight = 82
 
@@ -45,7 +43,6 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideNav()
-        bar.refresh()
     }
 
     private fun cell(app: ResolveInfo): View {
@@ -97,7 +94,7 @@ class MainActivity : Activity() {
 
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
-        val rows = ((dm.heightPixels - dp(48) - dp(170)) / dp(rowHeight)).coerceAtLeast(3)
+        val rows = ((dm.heightPixels - dp(48) - dp(100)) / dp(rowHeight)).coerceAtLeast(3)
         val pages = apps.chunked(rows * 4)
 
         val pager = SmoothPager(this)
@@ -154,7 +151,6 @@ class MainActivity : Activity() {
         updateDots(0)
         pager.onPage = updateDots
 
-        bar = MediaBar(this)
         val root = FrameLayout(this)
         root.addView(
             pager,
@@ -168,16 +164,8 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM
         )
-        dlp.setMargins(0, 0, 0, dp(96))
+        dlp.setMargins(0, 0, 0, dp(40))
         root.addView(dots, dlp)
-
-        val lp = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
-        )
-        lp.setMargins(dp(16), 0, dp(16), dp(20))
-        root.addView(bar, lp)
 
         setContentView(root)
         hideNav()
