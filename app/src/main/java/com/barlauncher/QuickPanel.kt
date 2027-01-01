@@ -19,6 +19,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayout(context) {
     private var torchOn = false
@@ -37,6 +38,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
         background = bg
         build()
+    }
+
+    private fun say(msg: String) {
+        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
     }
 
     private fun open(action: String) {
@@ -113,7 +118,9 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     }
 
     private fun cycleVib(key: String, usage: Int) {
-        if (!Settings.System.canWrite(context)) {
+        val can = Settings.System.canWrite(context)
+        if (!can) {
+            say("لا يوجد إذن تعديل الإعدادات")
             try {
                 val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
                 i.data = Uri.parse("package:" + context.packageName)
@@ -126,15 +133,21 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         }
         val cur = vibLevel(key)
         val next = if (cur >= 3 || cur < 1) 1 else cur + 1
+        var ok = false
+        var err = ""
         try {
-            Settings.System.putInt(context.contentResolver, key, next)
+            ok = Settings.System.putInt(context.contentResolver, key, next)
         } catch (e: Exception) {
+            err = e.javaClass.simpleName + " " + (e.message ?: "")
         }
+        val after = vibLevel(key)
+        say("قبل=" + cur + " كتبت=" + next + " نجح=" + ok + " بعد=" + after + " " + err)
         try {
             val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             val attrs = AudioAttributes.Builder().setUsage(usage).build()
             vib.vibrate(VibrationEffect.createOneShot(350, VibrationEffect.DEFAULT_AMPLITUDE), attrs)
         } catch (e: Exception) {
+            say("خطأ اهتزاز: " + (e.message ?: ""))
         }
         build()
     }
