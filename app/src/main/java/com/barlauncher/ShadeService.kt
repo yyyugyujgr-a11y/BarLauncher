@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -37,6 +38,14 @@ class ShadeService : AccessibilityService() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private fun realMetrics(): DisplayMetrics {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(dm)
+        return dm
+    }
+
     private fun updateLock() {
         val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         val locked = km.isKeyguardLocked
@@ -57,8 +66,9 @@ class ShadeService : AccessibilityService() {
     private fun showShade(controlCenter: Boolean) {
         if (shadePanel != null) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val dm = resources.displayMetrics
-        val maxH = dm.heightPixels * 78 / 100
+        val dm = realMetrics()
+        val topM = dp(36)
+        val maxH = dm.heightPixels - topM - dp(24)
         val panel = ShadePanel(this) { hideShade() }
         panel.setMode(controlCenter)
         val sv = object : android.widget.ScrollView(this) {
@@ -67,25 +77,20 @@ class ShadeService : AccessibilityService() {
             }
         }
         sv.isVerticalScrollBarEnabled = false
+        sv.overScrollMode = View.OVER_SCROLL_NEVER
         sv.addView(panel)
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.parseColor("#66000000"))
         val slp: FrameLayout.LayoutParams
         if (controlCenter) {
-            slp = FrameLayout.LayoutParams(
-                dm.widthPixels * 78 / 100,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.RIGHT
-            )
+            val w = minOf(dm.widthPixels * 78 / 100, dp(380))
+            slp = FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT)
             slp.rightMargin = dp(8)
         } else {
-            slp = FrameLayout.LayoutParams(
-                dm.widthPixels - dp(16),
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            )
+            val w = minOf(dm.widthPixels - dp(16), dp(520))
+            slp = FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         }
-        slp.topMargin = dp(36)
+        slp.topMargin = topM
         root.addView(sv, slp)
         root.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_UP) hideShade()
@@ -119,8 +124,8 @@ class ShadeService : AccessibilityService() {
             } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
                 if (!done && e.rawY - startY > dp(40)) {
                     done = true
-                    val w = resources.displayMetrics.widthPixels
-                    showShade(startX > w / 2f)
+                    val w = realMetrics().widthPixels
+                    showShade(startX > w * 0.6f)
                 }
             }
             true
