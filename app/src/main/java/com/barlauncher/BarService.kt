@@ -1,14 +1,20 @@
 package com.barlauncher
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.view.Display
 import android.view.Gravity
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -21,6 +27,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 
 class BarService : AccessibilityService() {
     companion object {
@@ -31,12 +42,14 @@ class BarService : AccessibilityService() {
     private var music: MediaBar? = null
     private var appsPanel: View? = null
     private var quickPanel: View? = null
+    private var resultPanel: View? = null
     private var pill: View? = null
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { hideMusic() }
     private val hideAppsTask = Runnable { hideApps() }
     private val hideQuickTask = Runnable { hideQuick() }
+    private val hideResultTask = Runnable { hideResult() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -77,6 +90,156 @@ class BarService : AccessibilityService() {
         quickPanel = null
     }
 
+    private fun hideResult() {
+        handler.removeCallbacks(hideResultTask)
+        val r = resultPanel ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try {
+            wm.removeView(r)
+        } catch (e: Exception) {
+        }
+        resultPanel = null
+    }
+
+    private fun showResult(text: String, pass: String?) {
+        hideResult()
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val t = TextView(this)
+        t.text = text
+        t.textSize = 16f
+        t.setTextColor(Color.WHITE)
+        t.gravity = Gravity.CENTER
+        t.setPadding(dp(20), dp(16), dp(20), dp(16))
+        val bg = GradientDrawable()
+        bg.setColor(Color.parseColor("#EE1C1C1E"))
+        bg.cornerRadius = dp(24).toFloat()
+        bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+        t.background = bg
+        t.setOnClickListener {
+            if (pass != null && pass.isNotEmpty()) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("wifi", pass))
+            }
+            hideResult()
+        }
+        val lp = WindowManager.LayoutParams(
+            resources.displayMetrics.widthPixels - dp(32),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.CENTER
+        wm.addView(t, lp)
+        resultPanel = t
+        handler.postDelayed(hideResultTask, 20000)
+    }
+
+    private fun parseWifi(raw: String): Pair<String, String>? {
+        if (!raw.startsWith("WIFI:")) return null
+        val body = raw.substring(5)
+        val map = HashMap<String, String>()
+        val key = StringBuilder()
+        val value = StringBuilder()
+        var inValue = false
+        var i = 0
+        while (i < body.length) {
+            val ch = body[i]
+            if (ch == '\\' && i + 1 < body.length) {
+                (if (inValue) value else key).append(body[i + 1])
+                i += 2
+                continue
+            }
+            if (!inValue && ch == ':') {
+                inValue = true
+            } else if (inValue && ch == ';') {
+                map[key.toString()] = value.toString()
+                key.clear()
+                value.clear()
+                inValue = false
+            } else if (!inValue && ch == ';') {
+                key.clear()
+            } else {
+                (if (inValue) value else key).append(ch)
+            }
+            i++
+        }
+        val name = map["S"] ?: return null
+        return Pair(name, map["P"] ?: "")
+    }
+
+    private fun decodeQr(bmp: Bitmap): String? {
+        return try {
+            val w = bmp.width
+            val h = bmp.height
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            val src = RGBLuminanceSource(w, h, px)
+            val bb = BinaryBitmap(HybridBinarizer(src))
+            val hints = HashMap<DecodeHintType, Any>()
+            hints[DecodeHintType.TRY_HARDER] = true
+            QRCodeReader().decode(bb, hints).text
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun readQr() {
+        hideQuick()
+        hideMusic()
+        hideApps()
+        hideResult()
+        if (Build.VERSION.SDK_INT < 30) {
+            showResult("هذه الميزة تحتاج أندرويد 11 أو أحدث", null)
+            return
+        }
+        handler.postDelayed({
+            try {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(result: ScreenshotResult) {
+                            val hb = result.hardwareBuffer
+                            val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
+                            val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                            hb.close()
+                            if (bmp == null) {
+                                showResult("تعذر التقاط الشاشة", null)
+                                return
+                            }
+                            Thread {
+                                val text = decodeQr(bmp)
+                                handler.post {
+                                    if (text == null) {
+                                        showResult("لم أجد رمز QR على الشاشة", null)
+                                    } else {
+                                        val w = parseWifi(text)
+                                        if (w != null) {
+                                            val p = if (w.second.isEmpty()) "(بدون كلمة سر)" else w.second
+                                            showResult(
+                                                "الشبكة: " + w.first + "\nكلمة السر: " + p + "\n\n(اضغط لنسخ الكلمة وإغلاق النافذة)",
+                                                w.second
+                                            )
+                                        } else {
+                                            showResult(text, text)
+                                        }
+                                    }
+                                }
+                            }.start()
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            showResult("فشل التقاط الشاشة، رمز الخطأ: " + errorCode, null)
+                        }
+                    }
+                )
+            } catch (e: Exception) {
+                showResult("خطأ: " + (e.message ?: ""), null)
+            }
+        }, 500)
+    }
+
     private fun toggleQuick() {
         if (quickPanel != null) {
             hideQuick()
@@ -84,6 +247,7 @@ class BarService : AccessibilityService() {
         }
         hideMusic()
         hideApps()
+        hideResult()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val panel = QuickPanel(this) { hideQuick() }
         panel.setOnTouchListener { _, e ->
@@ -344,6 +508,7 @@ class BarService : AccessibilityService() {
         hideMusic()
         hideApps()
         hideQuick()
+        hideResult()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         for (v in overlays) {
             try {
