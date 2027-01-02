@@ -505,6 +505,241 @@ class QuickPanel(
         }
     }
 
+    private fun showWifiCard() {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val ui = Handler(Looper.getMainLooper())
+        val root = FrameLayout(context)
+        root.setBackgroundColor(Color.parseColor("#66000000"))
+        var added = false
+        var task: Runnable? = null
+        fun closeCard() {
+            task?.let { ui.removeCallbacks(it) }
+            if (!added) return
+            added = false
+            try { wm.removeView(root) } catch (_: Exception) { }
+        }
+        fun systemWifi() {
+            closeCard()
+            open(Settings.ACTION_WIFI_SETTINGS)
+        }
+        fun text(size: Float, color: Int = Color.WHITE): TextView {
+            return TextView(context).apply {
+                textSize = size
+                setTextColor(color)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        }
+        val accent = Color.parseColor("#4DD0C4")
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F01C1C1E"))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            isClickable = true
+        }
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = text(17f).apply { text = "واي فاي" }
+        val toggle = text(14f, accent).apply {
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            contentDescription = "فتح إعدادات تشغيل الواي فاي أو إيقافه"
+            setOnClickListener { systemWifi() }
+        }
+        header.addView(title, LayoutParams(0, dp(44), 1f))
+        header.addView(toggle)
+        box.addView(header)
+        val list = LinearLayout(context).apply { orientation = VERTICAL }
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.55f).toInt()
+        val scroll = object : ScrollView(context) {
+            override fun onMeasure(w: Int, h: Int) {
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(list)
+        }
+        box.addView(scroll, LayoutParams(-1, -2))
+        val note = text(12f, Color.parseColor("#B3FFFFFF")).apply {
+            text = "اختيار شبكة يفتح إعدادات أندرويد لإتمام الاتصال."
+            setPadding(dp(4), dp(12), dp(4), dp(6))
+        }
+        box.addView(note, LayoutParams(-1, -2))
+        val footer = LinearLayout(context).apply { orientation = HORIZONTAL }
+        val refresh = text(14f, accent).apply {
+            text = "تحديث"
+            gravity = Gravity.CENTER
+        }
+        val settings = text(14f, accent).apply {
+            text = "إعدادات الواي فاي"
+            gravity = Gravity.CENTER
+            setOnClickListener { systemWifi() }
+        }
+        footer.addView(refresh, LayoutParams(0, dp(44), 1f))
+        footer.addView(settings, LayoutParams(0, dp(44), 1f))
+        box.addView(footer)
+
+        fun hasLocationPermission(): Boolean {
+            return context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        fun locationEnabled(): Boolean {
+            return try {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+                lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ||
+                    lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+            } catch (_: Exception) { false }
+        }
+        fun message(value: String, action: (() -> Unit)? = null) {
+            val row = text(14f, Color.parseColor("#B3FFFFFF")).apply {
+                text = value
+                setPadding(dp(12), dp(16), dp(12), dp(16))
+            }
+            if (action != null) row.setOnClickListener { action() }
+            list.addView(row, LayoutParams(-1, -2))
+        }
+        fun requestLocation() {
+            closeCard()
+            try {
+                val intent = Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("request_wifi_permission", true)
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                say("افتح أذونات BarLauncher واسمح بالموقع الدقيق لعرض الشبكات")
+            }
+        }
+        fun updateList() {
+            list.removeAllViews()
+            val enabled = try { wifi.isWifiEnabled } catch (_: Exception) { false }
+            toggle.text = if (enabled) "إيقاف ↗" else "تشغيل ↗"
+            if (!enabled) {
+                message("الواي فاي مطفأ — اضغط لفتح إعدادات التشغيل") { systemWifi() }
+                return
+            }
+            if (!hasLocationPermission()) {
+                message("لعرض الشبكات القريبة، اضغط لمنح إذن الموقع الدقيق") { requestLocation() }
+                return
+            }
+            if (!locationEnabled()) {
+                message("فعّل خدمة الموقع لعرض الشبكات — اضغط لفتح إعداداتها") {
+                    closeCard()
+                    open(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                }
+                return
+            }
+            val networks = try {
+                wifi.scanResults.filter { it.SSID.isNotBlank() }
+                    .sortedByDescending { it.level }
+                    .distinctBy { it.SSID }
+            } catch (_: Exception) {
+                message("تعذّر قراءة الشبكات. تحقق من الأذونات أو افتح إعدادات الواي فاي.")
+                return
+            }
+            @Suppress("DEPRECATION")
+            val current = try { wifi.connectionInfo?.ssid?.trim('"') } catch (_: Exception) { null }
+            if (networks.isEmpty()) {
+                message("لا توجد نتائج متاحة بعد. اضغط تحديث، أو افتح إعدادات الواي فاي.")
+                return
+            }
+            for (network in networks) {
+                val connected = network.SSID == current
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(14), dp(12), dp(14))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#26FFFFFF"))
+                        cornerRadius = dp(14).toFloat()
+                    }
+                }
+                val info = LinearLayout(context).apply { orientation = VERTICAL }
+                val name = text(15f).apply {
+                    text = network.SSID
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                val secure = network.capabilities.contains("WEP") ||
+                    network.capabilities.contains("PSK") || network.capabilities.contains("EAP") ||
+                    network.capabilities.contains("SAE") || network.capabilities.contains("WAPI")
+                val status = text(12f, if (connected) accent else Color.parseColor("#B3FFFFFF")).apply {
+                    text = if (connected) "متصل" else "${network.level} dBm · ${if (secure) "محمية" else "شبكة مفتوحة أو محسّنة"}"
+                }
+                info.addView(name, LayoutParams(-1, -2))
+                info.addView(status, LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                row.addView(info, LayoutParams(0, -2, 1f))
+                row.addView(text(13f, accent).apply {
+                    text = "إعداد ↗"
+                    setPadding(dp(10), 0, 0, 0)
+                })
+                row.contentDescription = "${network.SSID}، فتح إعدادات الاتصال"
+                row.setOnClickListener { systemWifi() }
+                list.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            }
+        }
+        fun requestScan() {
+            if (!hasLocationPermission() || !locationEnabled()) return
+            try {
+                @Suppress("DEPRECATION")
+                val accepted = wifi.startScan()
+                if (!accepted) note.text = "يعرض آخر نتائج متاحة؛ أندرويد قد يؤخّر تحديث البحث."
+                else note.text = "جارٍ تحديث النتائج. الاتصال يتم من إعدادات أندرويد."
+            } catch (_: Exception) {
+                note.text = "تعذّر بدء بحث جديد؛ يعرض آخر نتائج متاحة."
+            }
+        }
+        refresh.setOnClickListener {
+            requestScan()
+            updateList()
+        }
+        root.addView(box, FrameLayout.LayoutParams(
+            minOf(resources.displayMetrics.widthPixels - dp(48), dp(360)),
+            FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ))
+        root.setOnClickListener { closeCard() }
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) { }
+            override fun onViewDetachedFromWindow(view: View) {
+                added = false
+                task?.let { ui.removeCallbacks(it) }
+            }
+        })
+        try {
+            updateList()
+            wm.addView(root, WindowManager.LayoutParams(
+                -1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ))
+            added = true
+        } catch (_: Exception) {
+            say("تعذّر فتح بطاقة الواي فاي")
+            return
+        }
+        onClose()
+        requestScan()
+        task = object : Runnable {
+            override fun run() {
+                if (!added) return
+                val locked = (context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+                if (locked || (ShadeService.instance == null && BarService.instance == null)) {
+                    closeCard()
+                    return
+                }
+                try { updateList() } catch (_: Exception) { }
+                if (added) ui.postDelayed(this, 3000L)
+            }
+        }
+        task?.let { ui.postDelayed(it, 1500L) }
+    }
+
     private fun showBtList() {
         onClose()
 
@@ -1436,7 +1671,7 @@ class QuickPanel(
                         accent = "#40CFFF",
                         longAction = Settings.ACTION_WIFI_SETTINGS
                     ) {
-                        open("android.settings.panel.action.WIFI")
+                        showWifiCard()
                     },
                     capsule(
                         icon = "bluetooth",
