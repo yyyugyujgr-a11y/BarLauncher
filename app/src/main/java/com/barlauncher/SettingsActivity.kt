@@ -1,6 +1,7 @@
 package com.barlauncher
 
 import android.app.Activity
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -57,6 +58,11 @@ class SettingsActivity : Activity() {
         addSlider("عدد التطبيقات الأخيرة", "appsCount", 3, 8, Prefs.appsCount(this))
         addSlider("مسافة سحب الخط الأبيض", "swipeDistance", 10, 100, Prefs.swipeDistance(this))
         addSwitch("إظهار الخط الأبيض", "handleVisible", Prefs.handleVisible(this))
+
+        section("أدوات")
+        addButton("📷 قارئ كلمة سر الواي فاي") {
+            startActivity(Intent(this, WifiScanActivity::class.java))
+        }
 
         box.addView(TextView(this).apply {
             text = "التغييرات تظهر عند الرجوع للشاشة الرئيسية"
@@ -118,6 +124,22 @@ class SettingsActivity : Activity() {
         }
         card = c
         box.addView(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun addButton(label: String, action: () -> Unit) {
+        val b = TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#33FFFFFF"))
+                cornerRadius = dp(16).toFloat()
+            }
+            setOnClickListener { action() }
+        }
+        card?.addView(b)
     }
 
     private fun addSlider(label: String, key: String, min: Int, max: Int, current: Int) {
