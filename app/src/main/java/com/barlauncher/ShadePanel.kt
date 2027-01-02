@@ -174,7 +174,7 @@ class ShadePanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         addView(notifSection, gap(12))
 
         addView(QuickPanel(context, onClose), gap(10))
-        addView(MediaBar(context), gap(8))
+        addView(MediaBar(context, onClose), gap(8))
 
         val row = LinearLayout(context)
         row.orientation = HORIZONTAL
