@@ -2,18 +2,12 @@ package com.barlauncher
 
 import android.app.Notification
 import android.content.Context
-import android.content.Intent
-import android.content.res.ColorStateList
-import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
-import android.provider.Settings
 import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextClock
 import android.widget.TextView
 
@@ -174,63 +168,6 @@ class ShadePanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         addView(notifSection, gap(12))
 
         addView(QuickPanel(context, onClose), gap(10))
-        addView(MediaBar(context, onClose), gap(8))
-
-        val row = LinearLayout(context)
-        row.orientation = HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(14), 0, dp(14), 0)
-        val low = TextView(context)
-        low.text = "🔅"
-        low.textSize = 16f
-        val high = TextView(context)
-        high.text = "🔆"
-        high.textSize = 16f
-
-        val maxB = try {
-            val id = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
-            if (id > 0) Resources.getSystem().getInteger(id) else 255
-        } catch (e: Exception) {
-            255
-        }
-
-        val sb = SeekBar(context)
-        sb.max = maxB
-        sb.progress = try {
-            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
-        } catch (e: Exception) {
-            maxB / 2
-        }
-        sb.progressTintList = ColorStateList.valueOf(Color.WHITE)
-        sb.thumbTintList = ColorStateList.valueOf(Color.WHITE)
-        sb.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#55FFFFFF"))
-        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                if (Settings.System.canWrite(context)) {
-                    val minB = maxB / 50 + 1
-                    val v = if (p < minB) minB else p
-                    Settings.System.putInt(
-                        context.contentResolver,
-                        Settings.System.SCREEN_BRIGHTNESS_MODE,
-                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                    )
-                    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, v)
-                } else {
-                    val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
-                    i.data = Uri.parse("package:" + context.packageName)
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(i)
-                    onClose()
-                }
-            }
-            override fun onStartTrackingTouch(s: SeekBar) {}
-            override fun onStopTrackingTouch(s: SeekBar) {}
-        })
-        row.addView(low)
-        row.addView(sb, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(high)
-        addView(row, gap(10))
 
         refreshNotifs()
     }
@@ -239,7 +176,7 @@ class ShadePanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         for (i in 0..2) {
             getChildAt(i).visibility = if (controlCenter) GONE else VISIBLE
         }
-        for (i in 3..5) {
+        for (i in 3 until childCount) {
             getChildAt(i).visibility = if (controlCenter) VISIBLE else GONE
         }
         if (!controlCenter) refreshNotifs()
