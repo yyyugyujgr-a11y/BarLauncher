@@ -161,6 +161,19 @@ class LiquidSlider(
     private var phase = 0f
     private var amp = 3f * d
     private var ampTarget = 3f * d
+    private var musicLevel = 0f
+    private var touching = false
+
+    fun setMusicLevel(level: Float) {
+        musicLevel = if (level.isFinite()) level.coerceIn(0f, 1f) else 0f
+        updateAmplitudeTarget()
+        postInvalidateOnAnimation()
+    }
+
+    private fun updateAmplitudeTarget() {
+        val base = if (touching) 7f else 3f
+        ampTarget = (base + musicLevel * 15f) * d
+    }
 
     init {
         value = value.coerceIn(0, 100)
@@ -249,7 +262,7 @@ class LiquidSlider(
         Ico.draw(c, icon, 26f * d, Color.WHITE)
         c.restore()
 
-        phase += 0.05f
+        phase += 0.05f + musicLevel * 0.12f
         postInvalidateOnAnimation()
     }
 
@@ -260,7 +273,8 @@ class LiquidSlider(
             MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                ampTarget = 7f * d
+                touching = true
+                updateAmplitudeTarget()
 
                 val p = (100f * (1f - e.y / height))
                     .toInt()
@@ -277,7 +291,8 @@ class LiquidSlider(
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
-                ampTarget = 3f * d
+                touching = false
+                updateAmplitudeTarget()
                 invalidate()
             }
         }
@@ -311,11 +326,22 @@ class QuickPanel(
     private var mediaTitle: TextView? = null
     private var mediaPlay: IconView? = null
     private var askedWrite = false
+    private var brightnessSlider: LiquidSlider? = null
+    private var volumeSlider: LiquidSlider? = null
+    private var panelAttached = false
+    private var lastMusicLevel = 0f
+
+    private val panelPulse = QuickPanelAudioPulse(context) { level ->
+        lastMusicLevel = level
+        brightnessSlider?.setMusicLevel(level)
+        volumeSlider?.setMusicLevel(level)
+    }
 
     private val ticker = object : Runnable {
         override fun run() {
             refreshMedia()
-            handler.postDelayed(this, 1000)
+            updateMusicPulse()
+            if (panelAttached) handler.postDelayed(this, 1000)
         }
     }
 
@@ -331,13 +357,29 @@ class QuickPanel(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        panelAttached = true
         handler.removeCallbacks(ticker)
         handler.post(ticker)
     }
 
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
+        panelAttached = false
         handler.removeCallbacks(ticker)
+        panelPulse.stop()
+        super.onDetachedFromWindow()
+    }
+
+    private fun updateMusicPulse() {
+        val playing = try {
+            am.isMusicActive
+        } catch (_: Exception) {
+            false
+        }
+        if (panelAttached && playing) {
+            panelPulse.start()
+        } else {
+            panelPulse.stop()
+        }
     }
 
     private fun say(msg: String) {
@@ -1420,6 +1462,11 @@ class QuickPanel(
             )
         }
 
+        brightnessSlider = brightness
+        volumeSlider = volume
+        brightness.setMusicLevel(lastMusicLevel)
+        volume.setMusicLevel(lastMusicLevel)
+
         sliders.addView(
             brightness,
             LayoutParams(
@@ -1543,5 +1590,97 @@ class QuickPanel(
                 setMargins(dp(4), dp(6), dp(4), dp(4))
             }
         )
+    }
+}
+
+
+private class QuickPanelAudioPulse(
+    private val context: Context,
+    private val onLevel: (Float) -> Unit
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private var visualizer: android.media.audiofx.Visualizer? = null
+    private var samples = ByteArray(0)
+    private var running = false
+    private var smoothLevel = 0f
+    private var retryAfter = 0L
+
+    private val reader = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val source = visualizer ?: return
+            try {
+                val result = source.getWaveForm(samples)
+                if (result != android.media.audiofx.Visualizer.SUCCESS) {
+                    throw IllegalStateException("Waveform unavailable: $result")
+                }
+                var sum = 0.0
+                for (sample in samples) {
+                    val centered = ((sample.toInt() and 0xFF) - 128) / 128.0
+                    sum += centered * centered
+                }
+                val rms = kotlin.math.sqrt(sum / samples.size).toFloat()
+                val target = (rms * 3.5f).coerceIn(0f, 1f)
+                val factor = if (target > smoothLevel) 0.45f else 0.18f
+                smoothLevel += (target - smoothLevel) * factor
+                onLevel(smoothLevel)
+                if (running) handler.postDelayed(this, 40L)
+            } catch (_: Exception) {
+                stop()
+                retryAfter = android.os.SystemClock.uptimeMillis() + 5000L
+            }
+        }
+    }
+
+    fun start() {
+        if (running) return
+        if (android.os.SystemClock.uptimeMillis() < retryAfter) return
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        var candidate: android.media.audiofx.Visualizer? = null
+        try {
+            val source = android.media.audiofx.Visualizer(0)
+            candidate = source
+            val range = android.media.audiofx.Visualizer.getCaptureSizeRange()
+            val size = 256.coerceIn(range[0], range[1])
+            check(source.setCaptureSize(size) == android.media.audiofx.Visualizer.SUCCESS)
+            check(source.setEnabled(true) == android.media.audiofx.Visualizer.SUCCESS)
+            samples = ByteArray(size)
+            visualizer = source
+            smoothLevel = 0f
+            running = true
+            handler.removeCallbacks(reader)
+            handler.post(reader)
+        } catch (_: Exception) {
+            try {
+                candidate?.release()
+            } catch (_: Exception) {
+            }
+            visualizer = null
+            running = false
+            retryAfter = android.os.SystemClock.uptimeMillis() + 5000L
+            onLevel(0f)
+        }
+    }
+
+    fun stop() {
+        running = false
+        handler.removeCallbacks(reader)
+        val source = visualizer
+        visualizer = null
+        try {
+            source?.setEnabled(false)
+        } catch (_: Exception) {
+        }
+        try {
+            source?.release()
+        } catch (_: Exception) {
+        }
+        smoothLevel = 0f
+        onLevel(0f)
     }
 }
