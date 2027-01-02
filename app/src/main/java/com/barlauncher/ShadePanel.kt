@@ -225,4 +225,14 @@ class ShadePanel(context: Context, private val onClose: () -> Unit) : LinearLayo
 
         refreshNotifs()
     }
+
+    fun setMode(controlCenter: Boolean) {
+        for (i in 0..2) {
+            getChildAt(i).visibility = if (controlCenter) GONE else VISIBLE
+        }
+        for (i in 3..5) {
+            getChildAt(i).visibility = if (controlCenter) VISIBLE else GONE
+        }
+        if (!controlCenter) refreshNotifs()
+    }
 }
