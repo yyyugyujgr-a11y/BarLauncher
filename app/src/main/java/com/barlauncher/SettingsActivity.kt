@@ -3,8 +3,13 @@ package com.barlauncher
 import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.drawable.GradientDrawable
+import android.media.ExifInterface
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -14,6 +19,8 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import java.io.File
 
 class SettingsActivity : Activity() {
 
@@ -22,6 +29,76 @@ class SettingsActivity : Activity() {
     private var card: LinearLayout? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun lockDir(): File {
+        val d = File(filesDir, "lock")
+        d.mkdirs()
+        return d
+    }
+
+    private fun saveImage(u: Uri, name: String): Boolean {
+        try {
+            val o = BitmapFactory.Options()
+            o.inJustDecodeBounds = true
+            contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
+            var s = 1
+            val m = Math.max(o.outWidth, o.outHeight)
+            while (m / s > 2000) s *= 2
+            val o2 = BitmapFactory.Options()
+            o2.inSampleSize = s
+            var bmp = contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o2) }
+                ?: return false
+            val ori = contentResolver.openInputStream(u)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+            } ?: 1
+            val deg = when (ori) {
+                6 -> 90f
+                3 -> 180f
+                8 -> 270f
+                else -> 0f
+            }
+            if (deg != 0f) {
+                val mx = Matrix()
+                mx.postRotate(deg)
+                bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, mx, true)
+            }
+            File(lockDir(), name).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            return true
+        } catch (e: Exception) {
+            return false
+        }
+    }
+
+    private fun pickPhotos() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "image/*"
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(i, 77)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 77 || resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        val cd = data.clipData
+        if (cd != null) {
+            for (k in 0 until cd.itemCount) uris.add(cd.getItemAt(k).uri)
+        } else if (data.data != null) {
+            uris.add(data.data!!)
+        }
+        Toast.makeText(this, "جارٍ حفظ " + uris.size + " صورة...", Toast.LENGTH_SHORT).show()
+        Thread {
+            var ok = 0
+            val stamp = System.currentTimeMillis()
+            for ((idx, u) in uris.withIndex()) {
+                if (saveImage(u, "p_" + stamp + "_" + idx + ".jpg")) ok++
+            }
+            runOnUiThread {
+                Toast.makeText(this, "تم حفظ " + ok + " من " + uris.size, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +135,13 @@ class SettingsActivity : Activity() {
         addSlider("مسافة سحب الخط الأبيض", "swipeDistance", 10, 100, Prefs.swipeDistance(this))
         addSwitch("إظهار الخط الأبيض", "handleVisible", Prefs.handleVisible(this))
         addSlider("شفافية الخط الأبيض (%)", "panelOpacity", 30, 100, Prefs.panelOpacity(this))
+
+        section("شاشة القفل")
+        addButton("اختيار صور لشاشة القفل") { pickPhotos() }
+        addButton("حذف كل صور شاشة القفل") {
+            val n = lockDir().listFiles()?.count { it.delete() } ?: 0
+            Toast.makeText(this, "تم حذف " + n + " صورة", Toast.LENGTH_SHORT).show()
+        }
 
         section("أدوات")
         addButton("📷 قارئ كلمة سر الواي فاي") {
@@ -139,7 +223,12 @@ class SettingsActivity : Activity() {
             }
             setOnClickListener { action() }
         }
-        card?.addView(b)
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(6)
+        card?.addView(b, lp)
     }
 
     private fun addSlider(label: String, key: String, min: Int, max: Int, current: Int) {
