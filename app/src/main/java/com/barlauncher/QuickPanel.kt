@@ -2,9 +2,11 @@ package com.barlauncher
 
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -20,7 +22,10 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -106,6 +111,142 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         } catch (e: Exception) {
         }
         handler.postDelayed({ build() }, 700)
+    }
+
+    private fun connectBt(d: BluetoothDevice) {
+        try {
+            d.javaClass.getMethod("connect").invoke(d)
+            say("جارٍ الاتصال بـ " + (d.name ?: ""))
+        } catch (e: Exception) {
+            say("النظام يمنع الاتصال من هنا، سأفتح إعدادات البلوتوث")
+            open(Settings.ACTION_BLUETOOTH_SETTINGS)
+        }
+    }
+
+    private fun showBtList() {
+        onClose()
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val a = try {
+            BluetoothAdapter.getDefaultAdapter()
+        } catch (e: Exception) {
+            null
+        }
+        val root = FrameLayout(context)
+        root.setBackgroundColor(Color.parseColor("#66000000"))
+        var added = true
+        val close = {
+            if (added) {
+                added = false
+                try {
+                    wm.removeView(root)
+                } catch (e: Exception) {
+                }
+            }
+        }
+        root.setOnClickListener { close() }
+
+        val box = LinearLayout(context)
+        box.orientation = VERTICAL
+        box.setPadding(dp(16), dp(14), dp(16), dp(14))
+        val bg = GradientDrawable()
+        bg.setColor(Color.parseColor("#F01C1C1E"))
+        bg.cornerRadius = dp(24).toFloat()
+        bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+        box.background = bg
+        box.setOnClickListener { }
+
+        val head = LinearLayout(context)
+        head.orientation = HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        val title = TextView(context)
+        title.text = "بلوتوث"
+        title.textSize = 17f
+        title.setTextColor(Color.WHITE)
+        head.addView(title, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val sw = TextView(context)
+        sw.text = if (btOn()) "إيقاف" else "تشغيل"
+        sw.textSize = 14f
+        sw.setTextColor(Color.parseColor("#4DD0C4"))
+        sw.setPadding(dp(12), dp(8), dp(12), dp(8))
+        sw.setOnClickListener {
+            toggleBt()
+            close()
+        }
+        head.addView(sw)
+        box.addView(head)
+
+        val list = LinearLayout(context)
+        list.orientation = VERTICAL
+        val devices = try {
+            a?.bondedDevices?.toList() ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (!btOn()) {
+            val t = TextView(context)
+            t.text = "البلوتوث مطفأ"
+            t.setTextColor(Color.parseColor("#B3FFFFFF"))
+            t.setPadding(0, dp(12), 0, dp(12))
+            list.addView(t)
+        } else if (devices.isEmpty()) {
+            val t = TextView(context)
+            t.text = "لا توجد أجهزة مقترنة"
+            t.setTextColor(Color.parseColor("#B3FFFFFF"))
+            t.setPadding(0, dp(12), 0, dp(12))
+            list.addView(t)
+        } else {
+            for (d in devices) {
+                val r = LinearLayout(context)
+                r.orientation = HORIZONTAL
+                r.gravity = Gravity.CENTER_VERTICAL
+                r.setPadding(dp(12), dp(12), dp(12), dp(12))
+                val rb = GradientDrawable()
+                rb.setColor(Color.parseColor("#26FFFFFF"))
+                rb.cornerRadius = dp(14).toFloat()
+                r.background = rb
+                val n = TextView(context)
+                n.text = d.name ?: d.address
+                n.setTextColor(Color.WHITE)
+                n.textSize = 15f
+                r.addView(n, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                val c = TextView(context)
+                c.text = "اتصال"
+                c.textSize = 13f
+                c.setTextColor(Color.parseColor("#4DD0C4"))
+                r.addView(c)
+                r.setOnClickListener {
+                    connectBt(d)
+                    close()
+                }
+                val lp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                lp.topMargin = dp(8)
+                list.addView(r, lp)
+            }
+        }
+        val sv = ScrollView(context)
+        sv.addView(list)
+        box.addView(sv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val blp = FrameLayout.LayoutParams(
+            minOf(context.resources.displayMetrics.widthPixels - dp(48), dp(360)),
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        )
+        root.addView(box, blp)
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        try {
+            wm.addView(root, lp)
+        } catch (e: Exception) {
+            open(Settings.ACTION_BLUETOOTH_SETTINGS)
+        }
     }
 
     private fun toggleTorch() {
@@ -306,9 +447,9 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         addView(
             row(
                 tile("📶", "Wi-Fi", false, Settings.ACTION_WIFI_SETTINGS) {
-                    open(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                    open("android.settings.panel.action.WIFI")
                 },
-                tile("🔵", "بلوتوث", btOn(), Settings.ACTION_BLUETOOTH_SETTINGS) { toggleBt() },
+                tile("🔵", "بلوتوث", btOn(), Settings.ACTION_BLUETOOTH_SETTINGS) { showBtList() },
                 tile("🔦", "الكشاف", torchOn) { toggleTorch() },
                 tile(soundIcon, soundLabel, mode != AudioManager.RINGER_MODE_NORMAL) { cycleSound() }
             )
