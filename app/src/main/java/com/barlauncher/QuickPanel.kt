@@ -223,7 +223,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
                 tile("💬", "إشعار: " + levelName(vibLevel(notifKey)), false) {
                     cycleVib(notifKey, AudioAttributes.USAGE_NOTIFICATION)
                 },
-                spacer(),
+                tile("🔍", "قراءة QR", false) {
+                    onClose()
+                    BarService.instance?.readQr()
+                },
                 spacer()
             )
         )
