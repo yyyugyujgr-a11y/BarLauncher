@@ -3,24 +3,38 @@ package com.barlauncher
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.AlarmClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -29,12 +43,73 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
+class VSlider(
+    context: Context,
+    private val icon: String,
+    private var value: Int,
+    private val onChange: (Int) -> Unit
+) : View(context) {
+    private val d = context.resources.displayMetrics.density
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4D3A3A3C") }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F2FFFFFF") }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 24f * d
+        textAlign = Paint.Align.CENTER
+        color = Color.WHITE
+    }
+    private val path = Path()
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val r = 28f * d
+        path.reset()
+        path.addRoundRect(RectF(0f, 0f, w, h), r, r, Path.Direction.CW)
+        c.save()
+        c.clipPath(path)
+        c.drawRect(0f, 0f, w, h, bgPaint)
+        c.drawRect(0f, h * (1f - value / 100f), w, h, fillPaint)
+        c.restore()
+        c.drawText(icon, w / 2f, h - 22f * d, txt)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val p = (100f * (1f - e.y / height)).toInt().coerceIn(0, 100)
+                if (p != value) {
+                    value = p
+                    invalidate()
+                    onChange(p)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+        return true
+    }
+}
+
 class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayout(context) {
     private var torchOn = false
     private val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+    private val comp = ComponentName(context, MediaListener::class.java)
     private val handler = Handler(Looper.getMainLooper())
+    private var mediaTitle: TextView? = null
+    private var mediaPlay: TextView? = null
+    private var askedWrite = false
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            refreshMedia()
+            handler.postDelayed(this, 1000)
+        }
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -42,6 +117,16 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         orientation = VERTICAL
         setPadding(dp(2), dp(2), dp(2), dp(2))
         build()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        handler.post(ticker)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        handler.removeCallbacks(ticker)
     }
 
     private fun say(msg: String) {
@@ -97,6 +182,22 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     private fun btOn(): Boolean {
         return try {
             BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun wifiOn(): Boolean {
+        return try {
+            (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).isWifiEnabled
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun airplaneOn(): Boolean {
+        return try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
         } catch (e: Exception) {
             false
         }
@@ -361,151 +462,359 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
                 VibrationEffect.createOneShot(d, VibrationEffect.DEFAULT_AMPLITUDE)
             }
             vib.vibrate(effect, attrs)
-            say("القوة: " + levelName(next) + " | يدعم تغيير الشدة: " + amp)
+            say("القوة: " + levelName(next))
         } catch (e: Exception) {
             say("خطأ اهتزاز: " + (e.message ?: ""))
         }
-        build()
     }
 
-    private fun tile(
+    private fun controller(): MediaController? {
+        return try {
+            val list = msm.getActiveSessions(comp)
+            list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                ?: list.firstOrNull()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun sendKey(code: Int) {
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    private fun refreshMedia() {
+        val t = mediaTitle ?: return
+        val p = mediaPlay ?: return
+        val c = controller()
+        if (c == null) {
+            t.text = "لا يوجد تشغيل"
+            p.text = "▶"
+        } else {
+            t.text = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "موسيقى"
+            p.text = if (c.playbackState?.state == PlaybackState.STATE_PLAYING) "⏸" else "▶"
+        }
+    }
+
+    private fun openPlayer() {
+        val c = controller() ?: return
+        var ok = false
+        try {
+            c.sessionActivity?.send()
+            ok = c.sessionActivity != null
+        } catch (e: Exception) {
+        }
+        if (!ok) {
+            val i = context.packageManager.getLaunchIntentForPackage(c.packageName)
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(i)
+            }
+        }
+        onClose()
+    }
+
+    private fun maxBrightness(): Int {
+        return try {
+            val id = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+            if (id > 0) Resources.getSystem().getInteger(id) else 255
+        } catch (e: Exception) {
+            255
+        }
+    }
+
+    private fun setBrightnessPercent(p: Int) {
+        if (Settings.System.canWrite(context)) {
+            val maxB = maxBrightness()
+            val minB = maxB / 50 + 1
+            val v = Math.max(minB, p * maxB / 100)
+            try {
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                )
+                Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, v)
+            } catch (e: Exception) {
+            }
+        } else if (!askedWrite) {
+            askedWrite = true
+            val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+            i.data = Uri.parse("package:" + context.packageName)
+            launch(i)
+        }
+    }
+
+    private fun cardBg(r: Int = 28, fill: String = "#4D3A3A3C"): GradientDrawable {
+        val g = GradientDrawable()
+        g.setColor(Color.parseColor(fill))
+        g.cornerRadius = dp(r).toFloat()
+        g.setStroke(dp(1), Color.parseColor("#22FFFFFF"))
+        return g
+    }
+
+    private fun cell(
         icon: String,
-        label: String,
         active: Boolean,
-        longAction: String? = null,
+        size: Int = 56,
+        color: Int = Color.WHITE,
+        long: String? = null,
+        h: Int = 68,
         click: () -> Unit
     ): LinearLayout {
-        val t = LinearLayout(context)
-        t.orientation = VERTICAL
-        t.gravity = Gravity.CENTER_HORIZONTAL
-        t.setPadding(0, dp(5), 0, dp(3))
-
-        val sq = TextView(context)
-        sq.text = icon
-        sq.textSize = 23f
-        sq.gravity = Gravity.CENTER
-        sq.setTextColor(if (active) Color.BLACK else Color.WHITE)
+        val c = LinearLayout(context)
+        c.gravity = Gravity.CENTER
+        c.layoutParams = LayoutParams(0, dp(h), 1f)
+        val t = TextView(context)
+        t.text = icon
+        t.textSize = if (size >= 56) 22f else 19f
+        t.gravity = Gravity.CENTER
+        t.setTextColor(if (active && color == Color.WHITE) Color.BLACK else Color.WHITE)
         val bg = GradientDrawable()
-        bg.shape = GradientDrawable.RECTANGLE
-        bg.cornerRadius = dp(20).toFloat()
-        bg.setColor(if (active) Color.WHITE else Color.parseColor("#4D3A3A3C"))
-        bg.setStroke(dp(1), Color.parseColor("#22FFFFFF"))
-        sq.background = bg
-        t.addView(sq, LayoutParams(dp(60), dp(60)))
-
-        val l = TextView(context)
-        l.text = label
-        l.textSize = 10f
-        l.setTextColor(Color.parseColor("#CCFFFFFF"))
-        l.gravity = Gravity.CENTER
-        l.maxLines = 1
-        l.ellipsize = TextUtils.TruncateAt.END
-        val llp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        llp.topMargin = dp(4)
-        t.addView(l, llp)
-
+        bg.shape = GradientDrawable.OVAL
+        bg.setColor(if (active) color else Color.parseColor("#40FFFFFF"))
+        t.background = bg
         t.setOnClickListener { click() }
-        if (longAction != null) {
+        if (long != null) {
             t.setOnLongClickListener {
-                open(longAction)
+                open(long)
                 true
             }
         }
-        t.layoutParams = LayoutParams(0, dp(92), 1f)
-        return t
+        c.addView(t, LayoutParams(dp(size), dp(size)))
+        return c
     }
 
-    private fun spacer(): View {
-        val v = View(context)
-        v.layoutParams = LayoutParams(0, dp(92), 1f)
-        return v
+    private fun weightLp(h: Int): LayoutParams {
+        val lp = LayoutParams(0, h, 1f)
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+        return lp
     }
 
-    private fun row(vararg tiles: View): LinearLayout {
+    private fun rowOf(vararg cells: View): LinearLayout {
         val r = LinearLayout(context)
         r.orientation = HORIZONTAL
-        for (t in tiles) r.addView(t)
+        for (c in cells) r.addView(c)
         return r
+    }
+
+    private fun connectivityCard(): LinearLayout {
+        val card = LinearLayout(context)
+        card.orientation = VERTICAL
+        card.gravity = Gravity.CENTER
+        card.setPadding(dp(4), dp(4), dp(4), dp(4))
+        card.background = cardBg()
+        card.addView(
+            rowOf(
+                cell("✈", airplaneOn(), 50, Color.parseColor("#FF9F0A"), h = 62) {
+                    open(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+                },
+                cell("📡", false, 50, Color.parseColor("#30D158"), h = 62) {
+                    open("android.settings.TETHER_SETTINGS")
+                }
+            )
+        )
+        card.addView(
+            rowOf(
+                cell("📶", wifiOn(), 50, Color.parseColor("#0A84FF"), Settings.ACTION_WIFI_SETTINGS, 62) {
+                    open("android.settings.panel.action.WIFI")
+                },
+                cell("🔵", btOn(), 50, Color.parseColor("#0A84FF"), Settings.ACTION_BLUETOOTH_SETTINGS, 62) {
+                    showBtList()
+                }
+            )
+        )
+        return card
+    }
+
+    private fun mediaCard(): LinearLayout {
+        val card = LinearLayout(context)
+        card.orientation = VERTICAL
+        card.gravity = Gravity.CENTER
+        card.setPadding(dp(8), dp(8), dp(8), dp(8))
+        card.background = cardBg()
+
+        val title = TextView(context)
+        title.text = "لا يوجد تشغيل"
+        title.textSize = 13f
+        title.setTextColor(Color.WHITE)
+        title.gravity = Gravity.CENTER
+        title.maxLines = 2
+        title.ellipsize = TextUtils.TruncateAt.END
+        title.setOnClickListener { openPlayer() }
+        mediaTitle = title
+        card.addView(title, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val prev = TextView(context)
+        prev.text = "⏮"
+        val play = TextView(context)
+        play.text = "▶"
+        val next = TextView(context)
+        next.text = "⏭"
+        mediaPlay = play
+        for (b in listOf(prev, play, next)) {
+            b.textSize = 22f
+            b.gravity = Gravity.CENTER
+            b.setTextColor(Color.WHITE)
+        }
+        prev.setOnClickListener {
+            val c = controller()
+            if (c != null) c.transportControls.skipToPrevious() else sendKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+        play.setOnClickListener {
+            val c = controller()
+            if (c != null) {
+                if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+                else c.transportControls.play()
+            } else {
+                sendKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
+            handler.postDelayed({ refreshMedia() }, 300)
+        }
+        next.setOnClickListener {
+            val c = controller()
+            if (c != null) c.transportControls.skipToNext() else sendKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
+        val r = LinearLayout(context)
+        r.orientation = HORIZONTAL
+        r.gravity = Gravity.CENTER
+        r.addView(prev, LayoutParams(0, dp(44), 1f))
+        r.addView(play, LayoutParams(0, dp(44), 1f))
+        r.addView(next, LayoutParams(0, dp(44), 1f))
+        card.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        refreshMedia()
+        return card
+    }
+
+    private fun focusPill(): LinearLayout {
+        val on = dndOn()
+        val p = LinearLayout(context)
+        p.orientation = HORIZONTAL
+        p.gravity = Gravity.CENTER
+        p.setPadding(dp(10), 0, dp(10), 0)
+        p.background = cardBg(36, if (on) "#FFFFFFFF" else "#4D3A3A3C")
+        val ic = TextView(context)
+        ic.text = "🌙"
+        ic.textSize = 20f
+        val tx = TextView(context)
+        tx.text = "عدم الإزعاج"
+        tx.textSize = 13f
+        tx.maxLines = 1
+        tx.setTextColor(if (on) Color.BLACK else Color.WHITE)
+        tx.setPadding(dp(8), 0, 0, 0)
+        p.addView(ic)
+        p.addView(tx)
+        p.setOnClickListener { toggleDnd() }
+        p.setOnLongClickListener {
+            open(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            true
+        }
+        return p
     }
 
     private fun build() {
         removeAllViews()
+        askedWrite = false
         val mode = am.ringerMode
-        val soundIcon = when (mode) {
+        val bellIcon = when (mode) {
             AudioManager.RINGER_MODE_NORMAL -> "🔔"
             AudioManager.RINGER_MODE_VIBRATE -> "📳"
             else -> "🔕"
         }
-        val soundLabel = when (mode) {
-            AudioManager.RINGER_MODE_NORMAL -> "رنين"
-            AudioManager.RINGER_MODE_VIBRATE -> "اهتزاز"
-            else -> "صامت"
+
+        val top = LinearLayout(context)
+        top.orientation = HORIZONTAL
+        top.addView(connectivityCard(), weightLp(dp(140)))
+        top.addView(mediaCard(), weightLp(dp(140)))
+        addView(top)
+
+        val mid = LinearLayout(context)
+        mid.orientation = HORIZONTAL
+        val leftCol = LinearLayout(context)
+        leftCol.orientation = VERTICAL
+        leftCol.addView(
+            rowOf(
+                cell("🔄", rotateOn(), h = 74) { toggleRotate() },
+                cell(bellIcon, mode != AudioManager.RINGER_MODE_NORMAL, h = 74) { cycleSound() }
+            ),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(74))
+        )
+        leftCol.addView(focusPill(), LayoutParams(LayoutParams.MATCH_PARENT, dp(66)))
+        mid.addView(leftCol, weightLp(dp(150)))
+
+        val sliders = LinearLayout(context)
+        sliders.orientation = HORIZONTAL
+        val maxB = maxBrightness()
+        val curB = try {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        } catch (e: Exception) {
+            maxB / 2
         }
-        val ringKey = "ring"
-        val notifKey = "notif"
+        val bs = VSlider(context, "🔆", curB * 100 / maxB) { p -> setBrightnessPercent(p) }
+        val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val curV = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val vs = VSlider(context, "🔊", curV * 100 / maxV) { p ->
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(p * maxV / 100f), 0)
+        }
+        val slp1 = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+        slp1.setMargins(dp(4), 0, dp(4), 0)
+        val slp2 = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+        slp2.setMargins(dp(4), 0, dp(4), 0)
+        sliders.addView(bs, slp1)
+        sliders.addView(vs, slp2)
+        mid.addView(sliders, weightLp(dp(150)))
+        addView(mid)
 
         addView(
-            row(
-                tile("📶", "Wi-Fi", false, Settings.ACTION_WIFI_SETTINGS) {
-                    open("android.settings.panel.action.WIFI")
-                },
-                tile("🔵", "بلوتوث", btOn(), Settings.ACTION_BLUETOOTH_SETTINGS) { showBtList() },
-                tile("🔦", "الكشاف", torchOn) { toggleTorch() },
-                tile(soundIcon, soundLabel, mode != AudioManager.RINGER_MODE_NORMAL) { cycleSound() }
+            rowOf(
+                cell("🔦", torchOn) { toggleTorch() },
+                cell("⏱", false) { open(AlarmClock.ACTION_SHOW_TIMERS) },
+                cell("🧮", false) { openCalculator() },
+                cell("📷", false) { launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
             )
         )
         addView(
-            row(
-                tile("✈", "الطيران", false) { open(Settings.ACTION_AIRPLANE_MODE_SETTINGS) },
-                tile("📍", "الموقع", false) { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
-                tile("🌐", "الشبكة", false) { open(Settings.ACTION_WIRELESS_SETTINGS) },
-                tile("⚙", "الإعدادات", false) { open(Settings.ACTION_SETTINGS) }
-            )
-        )
-        addView(
-            row(
-                tile("📞", "رنين: " + levelName(vibLevel(ringKey)), false) {
-                    cycleVib(ringKey, AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            rowOf(
+                cell("📸", false) {
+                    global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
                 },
-                tile("💬", "إشعار: " + levelName(vibLevel(notifKey)), false) {
-                    cycleVib(notifKey, AudioAttributes.USAGE_NOTIFICATION)
-                },
-                tile("🔍", "قراءة QR", false) {
+                cell("🔍", false) {
                     onClose()
                     BarService.instance?.readQr()
                 },
-                tile("🌙", "عدم الإزعاج", dndOn(), Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) {
-                    toggleDnd()
-                }
-            )
-        )
-        addView(
-            row(
-                tile("🔄", "التدوير", rotateOn()) { toggleRotate() },
-                tile("🔋", "توفير الطاقة", false) { open(Settings.ACTION_BATTERY_SAVER_SETTINGS) },
-                tile("📡", "النقطة الساخنة", false) { open("android.settings.TETHER_SETTINGS") },
-                tile("🌓", "الوضع الداكن", false) { open(Settings.ACTION_DISPLAY_SETTINGS) }
-            )
-        )
-        addView(
-            row(
-                tile("🔒", "قفل الشاشة", false) {
+                cell("🔒", false) {
                     global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
                 },
-                tile("📷", "لقطة الشاشة", false) {
-                    global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+                cell("⏰", false) { open(AlarmClock.ACTION_SHOW_ALARMS) }
+            )
+        )
+
+        val more = LinearLayout(context)
+        more.orientation = VERTICAL
+        more.setPadding(dp(4), dp(4), dp(4), dp(4))
+        more.background = cardBg(26)
+        more.addView(
+            rowOf(
+                cell("📍", false, 48, h = 60) { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+                cell("🌐", false, 48, h = 60) { open(Settings.ACTION_WIRELESS_SETTINGS) },
+                cell("🔋", false, 48, h = 60) { open(Settings.ACTION_BATTERY_SAVER_SETTINGS) },
+                cell("🌓", false, 48, h = 60) { open(Settings.ACTION_DISPLAY_SETTINGS) }
+            )
+        )
+        more.addView(
+            rowOf(
+                cell("🔠", false, 48, h = 60) { open(Settings.ACTION_DISPLAY_SETTINGS) },
+                cell("📞", false, 48, h = 60) {
+                    cycleVib("ring", AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 },
-                tile("⏰", "المنبّه", false) { open(AlarmClock.ACTION_SHOW_ALARMS) },
-                tile("⏱", "المؤقّت", false) { open(AlarmClock.ACTION_SHOW_TIMERS) }
+                cell("💬", false, 48, h = 60) {
+                    cycleVib("notif", AudioAttributes.USAGE_NOTIFICATION)
+                },
+                cell("⚙", false, 48, h = 60) { open(Settings.ACTION_SETTINGS) }
             )
         )
-        addView(
-            row(
-                tile("🧮", "الآلة الحاسبة", false) { openCalculator() },
-                tile("🔠", "حجم الخط", false) { open(Settings.ACTION_DISPLAY_SETTINGS) },
-                spacer(),
-                spacer()
-            )
-        )
+        val mlp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        mlp.setMargins(dp(4), dp(6), dp(4), dp(4))
+        addView(more, mlp)
     }
 }
