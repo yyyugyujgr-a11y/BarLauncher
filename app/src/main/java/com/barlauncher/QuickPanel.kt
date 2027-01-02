@@ -93,6 +93,70 @@ class VSlider(
     }
 }
 
+class CircleSlider(
+    context: Context,
+    private val icon: String,
+    private var value: Int,
+    private val onChange: (Int) -> Unit
+) : View(context) {
+    private val d = context.resources.displayMetrics.density
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 9f * d
+        color = Color.parseColor("#4D3A3A3C")
+    }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 9f * d
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#F2FFFFFF")
+    }
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#26FFFFFF")
+    }
+    private val rect = RectF()
+    private var startY = 0f
+    private var startVal = 0
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = minOf(w, h) / 2f - 6f * d
+        rect.set(cx - r, cy - r, cx + r, cy + r)
+        c.drawCircle(cx, cy, r, disc)
+        c.drawArc(rect, 0f, 360f, false, track)
+        c.drawArc(rect, -90f, 360f * value / 100f, false, arc)
+        c.save()
+        c.translate(cx - 13f * d, cy - 13f * d)
+        Ico.draw(c, icon, 26f * d, Color.WHITE)
+        c.restore()
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                startY = e.y
+                startVal = value
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val p = (startVal + (startY - e.y) / height * 100f).toInt().coerceIn(0, 100)
+                if (p != value) {
+                    value = p
+                    invalidate()
+                    onChange(p)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+        return true
+    }
+}
+
 class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayout(context) {
     private var torchOn = false
     private val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -743,7 +807,7 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         } catch (e: Exception) {
             maxB / 2
         }
-        val bs = VSlider(context, "sun", curB * 100 / maxB) { p -> setBrightnessPercent(p) }
+        val bs = CircleSlider(context, "sun", curB * 100 / maxB) { p -> setBrightnessPercent(p) }
         val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val curV = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         val vs = VSlider(context, "speaker", curV * 100 / maxV) { p ->
