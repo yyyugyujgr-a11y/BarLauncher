@@ -46,7 +46,6 @@ class BarService : AccessibilityService() {
     private var appsPanel: View? = null
     private var quickPanel: View? = null
     private var resultPanel: View? = null
-    private var shadePanel: View? = null
     private var pill: View? = null
     private var receiverOn = false
     private val recent = mutableListOf<String>()
@@ -65,6 +64,10 @@ class BarService : AccessibilityService() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private fun closeShade() {
+        ShadeService.instance?.hideShade()
+    }
+
     private fun updateLock() {
         val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         val locked = km.isKeyguardLocked
@@ -76,97 +79,11 @@ class BarService : AccessibilityService() {
             hideApps()
             hideQuick()
             hideResult()
-            hideShade()
         }
     }
 
     private fun refreshHandle() {
         pill?.visibility = if (Prefs.handleVisible(this)) View.VISIBLE else View.INVISIBLE
-    }
-
-    private fun hideShade() {
-        val s = shadePanel ?: return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        try {
-            wm.removeView(s)
-        } catch (e: Exception) {
-        }
-        shadePanel = null
-    }
-
-    private fun showShade() {
-        if (shadePanel != null) return
-        hideMusic()
-        hideApps()
-        hideQuick()
-        hideResult()
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val dm = resources.displayMetrics
-        val maxH = dm.heightPixels * 78 / 100
-        val panel = ShadePanel(this) { hideShade() }
-        val sv = object : android.widget.ScrollView(this) {
-            override fun onMeasure(w: Int, h: Int) {
-                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
-            }
-        }
-        sv.isVerticalScrollBarEnabled = false
-        sv.addView(panel)
-        val root = FrameLayout(this)
-        root.setBackgroundColor(Color.parseColor("#66000000"))
-        val slp = FrameLayout.LayoutParams(
-            dm.widthPixels - dp(16),
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        )
-        slp.topMargin = dp(36)
-        root.addView(sv, slp)
-        root.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_UP) hideShade()
-            true
-        }
-        val lp = WindowManager.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        )
-        lp.gravity = Gravity.TOP
-        wm.addView(root, lp)
-        shadePanel = root
-    }
-
-    private fun addTopStrip() {
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val v = View(this)
-        var startY = 0f
-        var done = false
-        v.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                startY = e.rawY
-                done = false
-            } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
-                if (!done && e.rawY - startY > dp(40)) {
-                    done = true
-                    showShade()
-                }
-            }
-            true
-        }
-        val lp = WindowManager.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(26),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        )
-        lp.gravity = Gravity.TOP
-        wm.addView(v, lp)
-        overlays.add(v)
     }
 
     private fun hideMusic() {
@@ -297,7 +214,7 @@ class BarService : AccessibilityService() {
     }
 
     fun readQr() {
-        hideShade()
+        closeShade()
         hideQuick()
         hideMusic()
         hideApps()
@@ -358,7 +275,7 @@ class BarService : AccessibilityService() {
             hideQuick()
             return
         }
-        hideShade()
+        closeShade()
         hideMusic()
         hideApps()
         hideResult()
@@ -389,7 +306,7 @@ class BarService : AccessibilityService() {
             hideMusic()
             return
         }
-        hideShade()
+        closeShade()
         hideApps()
         hideQuick()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -409,7 +326,7 @@ class BarService : AccessibilityService() {
     }
 
     private fun showApps() {
-        hideShade()
+        closeShade()
         hideMusic()
         hideApps()
         hideQuick()
@@ -573,7 +490,7 @@ class BarService : AccessibilityService() {
                 if (Math.abs(up) > dp(8)) moved = true
                 if (!done && up > dp(Prefs.swipeDistance(this))) {
                     done = true
-                    hideShade()
+                    closeShade()
                     hideMusic()
                     hideApps()
                     hideQuick()
@@ -602,7 +519,6 @@ class BarService : AccessibilityService() {
         addEdge(Gravity.LEFT, 1)
         addEdge(Gravity.RIGHT, -1)
         addHandle()
-        addTopStrip()
         if (!receiverOn) {
             val f = IntentFilter()
             f.addAction(Intent.ACTION_SCREEN_OFF)
@@ -640,7 +556,6 @@ class BarService : AccessibilityService() {
             }
             receiverOn = false
         }
-        hideShade()
         hideMusic()
         hideApps()
         hideQuick()
