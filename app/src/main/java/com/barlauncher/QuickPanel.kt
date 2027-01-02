@@ -93,64 +93,84 @@ class VSlider(
     }
 }
 
-class CircleSlider(
+class LiquidSlider(
     context: Context,
     private val icon: String,
     private var value: Int,
+    private val warm: Boolean,
     private val onChange: (Int) -> Unit
 ) : View(context) {
     private val d = context.resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 9f * d
-        color = Color.parseColor("#4D3A3A3C")
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4D3A3A3C") }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 24f * d
+        isFakeBoldText = true
+        setShadowLayer(4f * d, 0f, 0f, Color.parseColor("#66000000"))
     }
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 9f * d
-        strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#F2FFFFFF")
+    private val clip = Path()
+    private val wave = Path()
+    private var phase = 0f
+    private var amp = 3f * d
+    private var ampTarget = 3f * d
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        val top = if (warm) Color.parseColor("#FFD60A") else Color.parseColor("#64D2FF")
+        val bottom = if (warm) Color.parseColor("#FF9F0A") else Color.parseColor("#0A84FF")
+        fillPaint.shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, h.toFloat(), top, bottom, android.graphics.Shader.TileMode.CLAMP
+        )
     }
-    private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#26FFFFFF")
-    }
-    private val rect = RectF()
-    private var startY = 0f
-    private var startVal = 0
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val cx = w / 2f
-        val cy = h / 2f
-        val r = minOf(w, h) / 2f - 6f * d
-        rect.set(cx - r, cy - r, cx + r, cy + r)
-        c.drawCircle(cx, cy, r, disc)
-        c.drawArc(rect, 0f, 360f, false, track)
-        c.drawArc(rect, -90f, 360f * value / 100f, false, arc)
+        val r = 28f * d
+        clip.reset()
+        clip.addRoundRect(RectF(0f, 0f, w, h), r, r, Path.Direction.CW)
         c.save()
-        c.translate(cx - 13f * d, cy - 13f * d)
+        c.clipPath(clip)
+        c.drawRect(0f, 0f, w, h, bgPaint)
+        amp += (ampTarget - amp) * 0.1f
+        val top = h * (1f - value / 100f)
+        wave.reset()
+        wave.moveTo(0f, h)
+        wave.lineTo(0f, top)
+        var x = 0f
+        while (x <= w) {
+            val y = top + Math.sin((x / w * 2.4f * Math.PI) + phase).toFloat() * amp
+            wave.lineTo(x, y)
+            x += 6f
+        }
+        wave.lineTo(w, h)
+        wave.close()
+        c.drawPath(wave, fillPaint)
+        c.restore()
+        c.drawText(value.toString(), w / 2f, h * 0.2f, textPaint)
+        c.save()
+        c.translate(w / 2f - 13f * d, h - 44f * d)
         Ico.draw(c, icon, 26f * d, Color.WHITE)
         c.restore()
+        phase += 0.05f
+        postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                startY = e.y
-                startVal = value
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val p = (startVal + (startY - e.y) / height * 100f).toInt().coerceIn(0, 100)
+                ampTarget = 7f * d
+                val p = (100f * (1f - e.y / height)).toInt().coerceIn(0, 100)
                 if (p != value) {
                     value = p
-                    invalidate()
                     onChange(p)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
+                ampTarget = 3f * d
             }
         }
         return true
@@ -807,10 +827,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         } catch (e: Exception) {
             maxB / 2
         }
-        val bs = CircleSlider(context, "sun", curB * 100 / maxB) { p -> setBrightnessPercent(p) }
+        val bs = LiquidSlider(context, "sun", curB * 100 / maxB, true) { p -> setBrightnessPercent(p) }
         val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val curV = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val vs = VSlider(context, "speaker", curV * 100 / maxV) { p ->
+        val vs = LiquidSlider(context, "speaker", curV * 100 / maxV, false) { p ->
             am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(p * maxV / 100f), 0)
         }
         val slp1 = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
