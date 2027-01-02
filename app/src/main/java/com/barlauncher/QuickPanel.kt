@@ -898,26 +898,279 @@ class QuickPanel(
     }
 
     private fun openPlayer() {
-        val c = controller() ?: return
-        var ok = false
-
-        try {
-            c.sessionActivity?.send()
-            ok = c.sessionActivity != null
-        } catch (e: Exception) {
+        if (controller() == null) {
+            say("شغّل أغنية أولاً لعرض بطاقة الموسيقى")
+            return
         }
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val ui = Handler(Looper.getMainLooper())
+        val root = FrameLayout(context)
+        root.setBackgroundColor(Color.parseColor("#99000000"))
+        var added = false
+        var dragging = false
+        var currentDuration = 0L
+        var refreshTask: Runnable? = null
 
-        if (!ok) {
-            val i = context.packageManager
-                .getLaunchIntentForPackage(c.packageName)
-
-            if (i != null) {
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(i)
+        fun closeCard() {
+            refreshTask?.let { ui.removeCallbacks(it) }
+            if (!added) return
+            added = false
+            try {
+                wm.removeView(root)
+            } catch (_: Exception) {
             }
         }
 
+        fun rounded(radius: Int, fill: String): GradientDrawable {
+            return GradientDrawable().apply {
+                setColor(Color.parseColor(fill))
+                cornerRadius = dp(radius).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+        }
+
+        fun label(size: Float, color: Int = Color.WHITE): TextView {
+            return TextView(context).apply {
+                textSize = size
+                setTextColor(color)
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        }
+
+        fun formatTime(millis: Long): String {
+            val seconds = millis.coerceAtLeast(0L) / 1000L
+            return java.lang.String.format(
+                java.util.Locale.getDefault(), "%d:%02d", seconds / 60L, seconds % 60L
+            )
+        }
+
+        val accent = Color.parseColor("#67DED0")
+        val muted = Color.parseColor("#B3FFFFFF")
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(14), dp(20), dp(22))
+            background = rounded(30, "#FA1C1C1E")
+            isClickable = true
+        }
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val heading = label(14f, muted).apply { text = "قيد التشغيل" }
+        val close = label(24f, muted).apply {
+            text = "×"
+            contentDescription = "إغلاق بطاقة الموسيقى"
+            setOnClickListener { closeCard() }
+        }
+        header.addView(heading, LayoutParams(0, dp(40), 1f))
+        header.addView(close, LayoutParams(dp(40), dp(40)))
+        card.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+
+        val artBox = FrameLayout(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#254B51"), Color.parseColor("#282438"))
+            ).apply { cornerRadius = dp(24).toFloat() }
+            clipToOutline = true
+        }
+        val fallback = label(72f, accent).apply { text = "♫" }
+        artBox.addView(fallback, FrameLayout.LayoutParams(-1, -1))
+        val artwork = android.widget.ImageView(context).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        }
+        artBox.addView(artwork, FrameLayout.LayoutParams(-1, -1))
+        val artSize = minOf(dp(224), (resources.displayMetrics.widthPixels - dp(96)).coerceAtLeast(dp(80)))
+        card.addView(artBox, LayoutParams(artSize, artSize).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(18)
+        })
+
+        val title = label(21f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }
+        val artist = label(14f, muted)
+        card.addView(title, LayoutParams(-1, -2))
+        card.addView(artist, LayoutParams(-1, -2).apply { topMargin = dp(6) })
+
+        val seek = android.widget.SeekBar(context).apply {
+            max = 1000
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(accent)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#40FFFFFF"))
+            contentDescription = "موضع تشغيل الأغنية"
+        }
+        card.addView(seek, LayoutParams(-1, dp(44)).apply { topMargin = dp(14) })
+        val times = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val elapsed = label(12f, muted).apply { gravity = Gravity.LEFT }
+        val duration = label(12f, muted).apply { gravity = Gravity.RIGHT }
+        times.addView(elapsed, LayoutParams(0, -2, 1f))
+        times.addView(duration, LayoutParams(0, -2, 1f))
+        card.addView(times, LayoutParams(-1, -2))
+
+        val controls = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val previous = IconView(context, "prev").apply { contentDescription = "الأغنية السابقة" }
+        val play = IconView(context, "play", accent).apply { contentDescription = "تشغيل أو إيقاف مؤقت" }
+        val next = IconView(context, "next").apply { contentDescription = "الأغنية التالية" }
+        controls.addView(previous, LayoutParams(dp(52), dp(52)))
+        controls.addView(play, LayoutParams(dp(70), dp(70)).apply {
+            setMargins(dp(22), 0, dp(22), 0)
+        })
+        controls.addView(next, LayoutParams(dp(52), dp(52)))
+        card.addView(controls, LayoutParams(-1, dp(78)).apply { topMargin = dp(10) })
+
+        fun updateCard() {
+            val c = controller()
+            val metadata = c?.metadata
+            val state = c?.playbackState
+            title.text = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "لا يوجد تشغيل"
+            artist.text = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                ?: ""
+            val bitmap = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            artwork.setImageBitmap(bitmap)
+            fallback.visibility = if (bitmap == null) View.VISIBLE else View.INVISIBLE
+            val playing = state?.state == PlaybackState.STATE_PLAYING
+            play.setName(if (playing) "pause" else "play")
+            currentDuration = (metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
+            var position = (state?.position ?: 0L).coerceAtLeast(0L)
+            if (playing && state != null && state.lastPositionUpdateTime > 0L) {
+                val delta = (android.os.SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
+                position = (position + (delta * state.playbackSpeed).toLong()).coerceAtLeast(0L)
+            }
+            if (currentDuration > 0L) position = position.coerceAtMost(currentDuration)
+            val canSeek = state != null &&
+                (state.actions and PlaybackState.ACTION_SEEK_TO) != 0L && currentDuration > 0L
+            seek.isEnabled = canSeek
+            if (!dragging) {
+                seek.progress = if (currentDuration > 0L) {
+                    (position.toDouble() / currentDuration * 1000.0).toInt().coerceIn(0, 1000)
+                } else 0
+                elapsed.text = formatTime(position)
+            }
+            duration.text = if (currentDuration > 0L) formatTime(currentDuration) else "--:--"
+        }
+
+        previous.setOnClickListener {
+            try {
+                controller()?.transportControls?.skipToPrevious()
+            } catch (_: Exception) {
+            }
+        }
+        next.setOnClickListener {
+            try {
+                controller()?.transportControls?.skipToNext()
+            } catch (_: Exception) {
+            }
+        }
+        play.setOnClickListener {
+            try {
+                val c = controller()
+                if (c?.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                    c.transportControls.pause()
+                } else {
+                    c?.transportControls?.play()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {
+                dragging = true
+            }
+            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) elapsed.text = formatTime((currentDuration * (progress / 1000.0)).toLong())
+            }
+            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {
+                try {
+                    if (currentDuration > 0L && bar != null) {
+                        controller()?.transportControls?.seekTo(
+                            (currentDuration * (bar.progress / 1000.0)).toLong()
+                        )
+                    }
+                } catch (_: Exception) {
+                }
+                dragging = false
+            }
+        })
+
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.85f).toInt()
+        val scroll = object : ScrollView(context) {
+            override fun onMeasure(w: Int, h: Int) {
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(card)
+            isClickable = true
+        }
+        root.addView(scroll, FrameLayout.LayoutParams(
+            minOf(resources.displayMetrics.widthPixels - dp(32), dp(380)),
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        ))
+        root.setOnClickListener { closeCard() }
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+            }
+            override fun onViewDetachedFromWindow(view: View) {
+                added = false
+                refreshTask?.let { ui.removeCallbacks(it) }
+            }
+        })
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        try {
+            updateCard()
+            wm.addView(root, lp)
+            added = true
+        } catch (_: Exception) {
+            say("تعذّر فتح بطاقة الموسيقى")
+            return
+        }
         onClose()
+        refreshTask = object : Runnable {
+            override fun run() {
+                if (!added) return
+                if (ShadeService.instance == null && BarService.instance == null) {
+                    closeCard()
+                    return
+                }
+                val locked = (context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+                if (locked) {
+                    closeCard()
+                    return
+                }
+                try {
+                    updateCard()
+                } catch (_: Exception) {
+                }
+                if (added) ui.postDelayed(this, 500L)
+            }
+        }
+        refreshTask?.let { ui.post(it) }
+        scroll.alpha = 0f
+        scroll.scaleX = 0.94f
+        scroll.scaleY = 0.94f
+        scroll.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220L).start()
     }
 
     private fun maxBrightness(): Int {
