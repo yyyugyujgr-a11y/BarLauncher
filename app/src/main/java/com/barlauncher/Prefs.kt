@@ -18,6 +18,7 @@ object Prefs {
     fun showLabels(c: Context) = sp(c).getBoolean("showLabels", true)
     fun circleIcons(c: Context) = sp(c).getBoolean("circleIcons", false)
     fun panelOpacity(c: Context) = sp(c).getInt("panelOpacity", 90)
+    fun shadeOpacity(c: Context) = sp(c).getInt("shadeOpacity", 90)
     fun showSearch(c: Context) = sp(c).getBoolean("showSearch", true)
 
     fun setInt(c: Context, key: String, value: Int) {
