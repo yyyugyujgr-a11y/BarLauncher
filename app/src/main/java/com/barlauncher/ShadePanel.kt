@@ -123,7 +123,7 @@ class ShadePanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         orientation = VERTICAL
         setPadding(dp(10), dp(14), dp(10), dp(14))
         val bg = GradientDrawable()
-        bg.setColor(Color.argb(Prefs.shadeOpacity(context) * 255 / 100, 0, 0, 0))
+        bg.setColor(Color.parseColor("#E6000000"))
         bg.cornerRadius = dp(30).toFloat()
         bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
         background = bg
