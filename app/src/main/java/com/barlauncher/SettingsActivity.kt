@@ -137,6 +137,7 @@ class SettingsActivity : Activity() {
         addSlider("شفافية الخط الأبيض (%)", "panelOpacity", 30, 100, Prefs.panelOpacity(this))
 
         section("شاشة القفل")
+        addLockSwitch()
         addButton("اختيار صور لشاشة القفل") { pickPhotos() }
         addButton("حذف كل صور شاشة القفل") {
             val n = lockDir().listFiles()?.count { it.delete() } ?: 0
@@ -179,6 +180,7 @@ class SettingsActivity : Activity() {
                 Prefs.setBool(c, "showLabels", true)
                 Prefs.setBool(c, "circleIcons", false)
                 Prefs.setBool(c, "showSearch", true)
+                getSharedPreferences("barlock", MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
                 recreate()
             }
         }
@@ -208,6 +210,21 @@ class SettingsActivity : Activity() {
         }
         card = c
         box.addView(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun addLockSwitch() {
+        val sp = getSharedPreferences("barlock", MODE_PRIVATE)
+        val sw = Switch(this).apply {
+            text = "تفعيل شاشة القفل الخاصة"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            isChecked = sp.getBoolean("enabled", true)
+            setPadding(0, dp(12), 0, dp(4))
+            setOnCheckedChangeListener { _, v ->
+                sp.edit().putBoolean("enabled", v).apply()
+            }
+        }
+        card?.addView(sw)
     }
 
     private fun addButton(label: String, action: () -> Unit) {
