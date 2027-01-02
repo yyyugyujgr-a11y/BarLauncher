@@ -17,13 +17,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
-import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -49,14 +47,12 @@ class BarService : AccessibilityService() {
     private var appsPanel: View? = null
     private var resultPanel: View? = null
     private var pill: View? = null
-    private var backInd: View? = null
     private var receiverOn = false
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { hideMusic() }
     private val hideAppsTask = Runnable { hideApps() }
     private val hideResultTask = Runnable { hideResult() }
-    private val hideBackTask = Runnable { hideBackInd() }
 
     private val lockReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
@@ -66,14 +62,6 @@ class BarService : AccessibilityService() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun realMetrics(): DisplayMetrics {
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val dm = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(dm)
-        return dm
-    }
 
     private fun closeShade() {
         ShadeService.instance?.hideShade()
@@ -89,7 +77,6 @@ class BarService : AccessibilityService() {
             hideMusic()
             hideApps()
             hideResult()
-            hideBackInd()
         }
     }
 
@@ -128,56 +115,6 @@ class BarService : AccessibilityService() {
         } catch (e: Exception) {
         }
         resultPanel = null
-    }
-
-    private fun showBackInd(left: Boolean) {
-        hideBackInd()
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val v = View(this)
-        v.background = GradientDrawable(
-            if (left) GradientDrawable.Orientation.LEFT_RIGHT else GradientDrawable.Orientation.RIGHT_LEFT,
-            intArrayOf(Color.parseColor("#AA000000"), Color.TRANSPARENT)
-        )
-        v.alpha = 0f
-        val lp = WindowManager.LayoutParams(
-            1,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        )
-        lp.gravity = Gravity.TOP or (if (left) Gravity.LEFT else Gravity.RIGHT)
-        try {
-            wm.addView(v, lp)
-            backInd = v
-            handler.postDelayed(hideBackTask, 2500)
-        } catch (e: Exception) {
-        }
-    }
-
-    private fun moveBackInd(c: Int, ready: Boolean, progress: Float) {
-        val v = backInd ?: return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val lp = v.layoutParams as WindowManager.LayoutParams
-        lp.width = Math.max(1, (c * 1.8f).toInt())
-        v.alpha = if (ready) 1f else 0.3f + 0.6f * progress
-        try {
-            wm.updateViewLayout(v, lp)
-        } catch (e: Exception) {
-        }
-    }
-
-    private fun hideBackInd() {
-        handler.removeCallbacks(hideBackTask)
-        val v = backInd ?: return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        try {
-            wm.removeView(v)
-        } catch (e: Exception) {
-        }
-        backInd = null
     }
 
     private fun showResult(text: String, pass: String?) {
@@ -435,53 +372,31 @@ class BarService : AccessibilityService() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val v = View(this)
         val inward = if (left) 1 else -1
-        val maxD = dp(90)
-        val trigger = dp(70)
+        val trigger = dp(40)
         var startX = 0f
-        var wasReady = false
-        var vt: VelocityTracker? = null
+        var startY = 0f
+        var fired = false
         v.setOnTouchListener { view, e ->
-            val dx = ((e.rawX - startX) * inward).toInt()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = e.rawX
-                    wasReady = false
-                    vt?.recycle()
-                    vt = VelocityTracker.obtain()
-                    vt?.addMovement(e)
-                    showBackInd(left)
+                    startY = e.rawY
+                    fired = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    vt?.addMovement(e)
-                    val c = Math.max(0, Math.min(dx, maxD))
-                    val ready = dx >= trigger
-                    if (ready && !wasReady) {
+                    val dx = (e.rawX - startX) * inward
+                    val dy = Math.abs(e.rawY - startY)
+                    if (!fired && dx >= trigger && dx > dy * 1.2f) {
+                        fired = true
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    }
-                    wasReady = ready
-                    moveBackInd(c, ready, c / maxD.toFloat())
-                }
-                MotionEvent.ACTION_UP -> {
-                    vt?.addMovement(e)
-                    vt?.computeCurrentVelocity(1000)
-                    val vx = (vt?.xVelocity ?: 0f) * inward
-                    vt?.recycle()
-                    vt = null
-                    hideBackInd()
-                    if (dx >= trigger || (dx > dp(25) && vx > dp(600))) {
                         performGlobalAction(GLOBAL_ACTION_BACK)
                     }
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    vt?.recycle()
-                    vt = null
-                    hideBackInd()
                 }
             }
             true
         }
         val lp = WindowManager.LayoutParams(
-            dp(36),
+            dp(24),
             ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -603,7 +518,6 @@ class BarService : AccessibilityService() {
         hideMusic()
         hideApps()
         hideResult()
-        hideBackInd()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         for (v in overlays) {
             try {
