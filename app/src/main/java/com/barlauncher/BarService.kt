@@ -1,10 +1,13 @@
 package com.barlauncher
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
@@ -44,6 +47,7 @@ class BarService : AccessibilityService() {
     private var quickPanel: View? = null
     private var resultPanel: View? = null
     private var pill: View? = null
+    private var receiverOn = false
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { hideMusic() }
@@ -51,7 +55,28 @@ class BarService : AccessibilityService() {
     private val hideQuickTask = Runnable { hideQuick() }
     private val hideResultTask = Runnable { hideResult() }
 
+    private val lockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            updateLock()
+            handler.postDelayed({ updateLock() }, 600)
+        }
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun updateLock() {
+        val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        val locked = km.isKeyguardLocked
+        for (v in overlays) {
+            v.visibility = if (locked) View.GONE else View.VISIBLE
+        }
+        if (locked) {
+            hideMusic()
+            hideApps()
+            hideQuick()
+            hideResult()
+        }
+    }
 
     private fun refreshHandle() {
         pill?.visibility = if (Prefs.handleVisible(this)) View.VISIBLE else View.INVISIBLE
@@ -485,11 +510,21 @@ class BarService : AccessibilityService() {
         addEdge(Gravity.LEFT, 1)
         addEdge(Gravity.RIGHT, -1)
         addHandle()
+        if (!receiverOn) {
+            val f = IntentFilter()
+            f.addAction(Intent.ACTION_SCREEN_OFF)
+            f.addAction(Intent.ACTION_SCREEN_ON)
+            f.addAction(Intent.ACTION_USER_PRESENT)
+            registerReceiver(lockReceiver, f)
+            receiverOn = true
+        }
+        updateLock()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        updateLock()
         refreshHandle()
         val p = event.packageName?.toString() ?: return
         if (p == packageName) return
@@ -505,6 +540,13 @@ class BarService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
         pill = null
+        if (receiverOn) {
+            try {
+                unregisterReceiver(lockReceiver)
+            } catch (e: Exception) {
+            }
+            receiverOn = false
+        }
         hideMusic()
         hideApps()
         hideQuick()
