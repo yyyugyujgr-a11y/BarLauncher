@@ -21,7 +21,9 @@ import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -156,11 +158,15 @@ class BarService : AccessibilityService() {
         backInd = t
     }
 
-    private fun moveBackInd(left: Boolean, d: Int, ready: Boolean) {
+    private fun moveBackInd(left: Boolean, d: Int, ready: Boolean, y: Int, progress: Float) {
         val t = backInd ?: return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val lp = t.layoutParams as WindowManager.LayoutParams
         lp.x = if (left) d - dp(48) else realMetrics().widthPixels - d
+        lp.y = y - dp(24)
+        t.alpha = 0.4f + 0.6f * progress
+        t.scaleX = 0.7f + 0.3f * progress
+        t.scaleY = 0.7f + 0.3f * progress
         val bg = t.background as GradientDrawable
         bg.setColor(if (ready) Color.WHITE else Color.parseColor("#CC1C1C1E"))
         t.setTextColor(if (ready) Color.BLACK else Color.WHITE)
@@ -436,23 +442,47 @@ class BarService : AccessibilityService() {
         val v = View(this)
         val inward = if (left) 1 else -1
         val maxD = dp(90)
+        val trigger = dp(70)
         var startX = 0f
-        v.setOnTouchListener { _, e ->
+        var wasReady = false
+        var vt: VelocityTracker? = null
+        v.setOnTouchListener { view, e ->
             val dx = ((e.rawX - startX) * inward).toInt()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = e.rawX
+                    wasReady = false
+                    vt?.recycle()
+                    vt = VelocityTracker.obtain()
+                    vt?.addMovement(e)
                     showBackInd(left, e.rawY.toInt())
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val d = (Math.max(0, Math.min(dx, maxD)) * 0.7f).toInt()
-                    moveBackInd(left, d, dx >= dp(70))
+                    vt?.addMovement(e)
+                    val c = Math.max(0, Math.min(dx, maxD))
+                    val ready = dx >= trigger
+                    if (ready && !wasReady) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    wasReady = ready
+                    moveBackInd(left, (c * 0.7f).toInt(), ready, e.rawY.toInt(), c / maxD.toFloat())
                 }
                 MotionEvent.ACTION_UP -> {
+                    vt?.addMovement(e)
+                    vt?.computeCurrentVelocity(1000)
+                    val vx = (vt?.xVelocity ?: 0f) * inward
+                    vt?.recycle()
+                    vt = null
                     hideBackInd()
-                    if (dx >= dp(70)) performGlobalAction(GLOBAL_ACTION_BACK)
+                    if (dx >= trigger || (dx > dp(25) && vx > dp(600))) {
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                    }
                 }
-                MotionEvent.ACTION_CANCEL -> hideBackInd()
+                MotionEvent.ACTION_CANCEL -> {
+                    vt?.recycle()
+                    vt = null
+                    hideBackInd()
+                }
             }
             true
         }
