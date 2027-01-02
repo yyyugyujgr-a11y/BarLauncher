@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -186,12 +187,19 @@ class ShadePanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         high.text = "🔆"
         high.textSize = 16f
 
+        val maxB = try {
+            val id = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+            if (id > 0) Resources.getSystem().getInteger(id) else 255
+        } catch (e: Exception) {
+            255
+        }
+
         val sb = SeekBar(context)
-        sb.max = 255
+        sb.max = maxB
         sb.progress = try {
             Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
         } catch (e: Exception) {
-            128
+            maxB / 2
         }
         sb.progressTintList = ColorStateList.valueOf(Color.WHITE)
         sb.thumbTintList = ColorStateList.valueOf(Color.WHITE)
@@ -200,7 +208,8 @@ class ShadePanel(context: Context, private val onClose: () -> Unit) : LinearLayo
             override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 if (Settings.System.canWrite(context)) {
-                    val v = if (p < 5) 5 else p
+                    val minB = maxB / 50 + 1
+                    val v = if (p < minB) minB else p
                     Settings.System.putInt(
                         context.contentResolver,
                         Settings.System.SCREEN_BRIGHTNESS_MODE,
