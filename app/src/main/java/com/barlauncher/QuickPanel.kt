@@ -237,24 +237,27 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         val t = LinearLayout(context)
         t.orientation = VERTICAL
         t.gravity = Gravity.CENTER_HORIZONTAL
-        t.setPadding(0, dp(4), 0, dp(2))
+        t.setPadding(0, dp(5), 0, dp(3))
 
-        val circle = TextView(context)
-        circle.text = icon
-        circle.textSize = 22f
-        circle.gravity = Gravity.CENTER
+        val sq = TextView(context)
+        sq.text = icon
+        sq.textSize = 23f
+        sq.gravity = Gravity.CENTER
+        sq.setTextColor(if (active) Color.BLACK else Color.WHITE)
         val bg = GradientDrawable()
-        bg.shape = GradientDrawable.OVAL
-        bg.setColor(if (active) Color.parseColor("#CC4DD0C4") else Color.parseColor("#33FFFFFF"))
-        circle.background = bg
-        t.addView(circle, LayoutParams(dp(54), dp(54)))
+        bg.shape = GradientDrawable.RECTANGLE
+        bg.cornerRadius = dp(20).toFloat()
+        bg.setColor(if (active) Color.WHITE else Color.parseColor("#4D3A3A3C"))
+        bg.setStroke(dp(1), Color.parseColor("#22FFFFFF"))
+        sq.background = bg
+        t.addView(sq, LayoutParams(dp(60), dp(60)))
 
         val l = TextView(context)
         l.text = label
         l.textSize = 10f
-        l.setTextColor(Color.parseColor("#E6FFFFFF"))
+        l.setTextColor(Color.parseColor("#CCFFFFFF"))
         l.gravity = Gravity.CENTER
-        l.maxLines = 2
+        l.maxLines = 1
         l.ellipsize = TextUtils.TruncateAt.END
         val llp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         llp.topMargin = dp(4)
