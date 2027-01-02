@@ -52,11 +52,6 @@ class VSlider(
     private val d = context.resources.displayMetrics.density
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4D3A3A3C") }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F2FFFFFF") }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 24f * d
-        textAlign = Paint.Align.CENTER
-        color = Color.WHITE
-    }
     private val path = Path()
 
     override fun onDraw(c: Canvas) {
@@ -68,9 +63,15 @@ class VSlider(
         c.save()
         c.clipPath(path)
         c.drawRect(0f, 0f, w, h, bgPaint)
-        c.drawRect(0f, h * (1f - value / 100f), w, h, fillPaint)
+        val top = h * (1f - value / 100f)
+        c.drawRect(0f, top, w, h, fillPaint)
         c.restore()
-        c.drawText(icon, w / 2f, h - 22f * d, txt)
+        val iconCenterY = h - 31f * d
+        val over = top < iconCenterY
+        c.save()
+        c.translate(w / 2f - 13f * d, h - 44f * d)
+        Ico.draw(c, icon, 26f * d, if (over) Color.parseColor("#1C1C1E") else Color.WHITE)
+        c.restore()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -101,7 +102,7 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     private val comp = ComponentName(context, MediaListener::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var mediaTitle: TextView? = null
-    private var mediaPlay: TextView? = null
+    private var mediaPlay: IconView? = null
     private var askedWrite = false
 
     private val ticker = object : Runnable {
@@ -489,10 +490,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         val c = controller()
         if (c == null) {
             t.text = "لا يوجد تشغيل"
-            p.text = "▶"
+            p.setName("play")
         } else {
             t.text = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "موسيقى"
-            p.text = if (c.playbackState?.state == PlaybackState.STATE_PLAYING) "⏸" else "▶"
+            p.setName(if (c.playbackState?.state == PlaybackState.STATE_PLAYING) "pause" else "play")
         }
     }
 
@@ -565,23 +566,23 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         val c = LinearLayout(context)
         c.gravity = Gravity.CENTER
         c.layoutParams = LayoutParams(0, dp(h), 1f)
-        val t = TextView(context)
-        t.text = icon
-        t.textSize = if (size >= 56) 22f else 19f
-        t.gravity = Gravity.CENTER
-        t.setTextColor(if (active && color == Color.WHITE) Color.BLACK else Color.WHITE)
+        val circle = FrameLayout(context)
         val bg = GradientDrawable()
         bg.shape = GradientDrawable.OVAL
         bg.setColor(if (active) color else Color.parseColor("#40FFFFFF"))
-        t.background = bg
-        t.setOnClickListener { click() }
+        circle.background = bg
+        val iconColor = if (active && color == Color.WHITE) Color.parseColor("#1C1C1E") else Color.WHITE
+        val iv = IconView(context, icon, iconColor)
+        val isz = dp((size * 0.48f).toInt())
+        circle.addView(iv, FrameLayout.LayoutParams(isz, isz, Gravity.CENTER))
+        circle.setOnClickListener { click() }
         if (long != null) {
-            t.setOnLongClickListener {
+            circle.setOnLongClickListener {
                 open(long)
                 true
             }
         }
-        c.addView(t, LayoutParams(dp(size), dp(size)))
+        c.addView(circle, LayoutParams(dp(size), dp(size)))
         return c
     }
 
@@ -606,20 +607,20 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         card.background = cardBg()
         card.addView(
             rowOf(
-                cell("✈", airplaneOn(), 50, Color.parseColor("#FF9F0A"), h = 62) {
+                cell("airplane", airplaneOn(), 50, Color.parseColor("#FF9F0A"), h = 62) {
                     open(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
                 },
-                cell("📡", false, 50, Color.parseColor("#30D158"), h = 62) {
+                cell("hotspot", false, 50, Color.parseColor("#30D158"), h = 62) {
                     open("android.settings.TETHER_SETTINGS")
                 }
             )
         )
         card.addView(
             rowOf(
-                cell("📶", wifiOn(), 50, Color.parseColor("#0A84FF"), Settings.ACTION_WIFI_SETTINGS, 62) {
+                cell("wifi", wifiOn(), 50, Color.parseColor("#0A84FF"), Settings.ACTION_WIFI_SETTINGS, 62) {
                     open("android.settings.panel.action.WIFI")
                 },
-                cell("🔵", btOn(), 50, Color.parseColor("#0A84FF"), Settings.ACTION_BLUETOOTH_SETTINGS, 62) {
+                cell("bluetooth", btOn(), 50, Color.parseColor("#0A84FF"), Settings.ACTION_BLUETOOTH_SETTINGS, 62) {
                     showBtList()
                 }
             )
@@ -645,18 +646,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         mediaTitle = title
         card.addView(title, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val prev = TextView(context)
-        prev.text = "⏮"
-        val play = TextView(context)
-        play.text = "▶"
-        val next = TextView(context)
-        next.text = "⏭"
+        val prev = IconView(context, "prev")
+        val play = IconView(context, "play")
+        val next = IconView(context, "next")
         mediaPlay = play
-        for (b in listOf(prev, play, next)) {
-            b.textSize = 22f
-            b.gravity = Gravity.CENTER
-            b.setTextColor(Color.WHITE)
-        }
         prev.setOnClickListener {
             val c = controller()
             if (c != null) c.transportControls.skipToPrevious() else sendKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
@@ -678,9 +671,11 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         val r = LinearLayout(context)
         r.orientation = HORIZONTAL
         r.gravity = Gravity.CENTER
-        r.addView(prev, LayoutParams(0, dp(44), 1f))
-        r.addView(play, LayoutParams(0, dp(44), 1f))
-        r.addView(next, LayoutParams(0, dp(44), 1f))
+        for (v in listOf(prev, play, next)) {
+            val lp = LayoutParams(0, dp(38), 1f)
+            lp.setMargins(dp(8), 0, dp(8), 0)
+            r.addView(v, lp)
+        }
         card.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         refreshMedia()
         return card
@@ -693,16 +688,14 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         p.gravity = Gravity.CENTER
         p.setPadding(dp(10), 0, dp(10), 0)
         p.background = cardBg(36, if (on) "#FFFFFFFF" else "#4D3A3A3C")
-        val ic = TextView(context)
-        ic.text = "🌙"
-        ic.textSize = 20f
+        val ic = IconView(context, "moon", if (on) Color.parseColor("#1C1C1E") else Color.WHITE)
         val tx = TextView(context)
         tx.text = "عدم الإزعاج"
         tx.textSize = 13f
         tx.maxLines = 1
-        tx.setTextColor(if (on) Color.BLACK else Color.WHITE)
+        tx.setTextColor(if (on) Color.parseColor("#1C1C1E") else Color.WHITE)
         tx.setPadding(dp(8), 0, 0, 0)
-        p.addView(ic)
+        p.addView(ic, LayoutParams(dp(24), dp(24)))
         p.addView(tx)
         p.setOnClickListener { toggleDnd() }
         p.setOnLongClickListener {
@@ -716,10 +709,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         removeAllViews()
         askedWrite = false
         val mode = am.ringerMode
-        val bellIcon = when (mode) {
-            AudioManager.RINGER_MODE_NORMAL -> "🔔"
-            AudioManager.RINGER_MODE_VIBRATE -> "📳"
-            else -> "🔕"
+        val bellName = when (mode) {
+            AudioManager.RINGER_MODE_NORMAL -> "bell"
+            AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+            else -> "bell_off"
         }
 
         val top = LinearLayout(context)
@@ -734,8 +727,8 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         leftCol.orientation = VERTICAL
         leftCol.addView(
             rowOf(
-                cell("🔄", rotateOn(), h = 74) { toggleRotate() },
-                cell(bellIcon, mode != AudioManager.RINGER_MODE_NORMAL, h = 74) { cycleSound() }
+                cell("rotate", rotateOn(), h = 74) { toggleRotate() },
+                cell(bellName, mode != AudioManager.RINGER_MODE_NORMAL, h = 74) { cycleSound() }
             ),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(74))
         )
@@ -750,10 +743,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         } catch (e: Exception) {
             maxB / 2
         }
-        val bs = VSlider(context, "🔆", curB * 100 / maxB) { p -> setBrightnessPercent(p) }
+        val bs = VSlider(context, "sun", curB * 100 / maxB) { p -> setBrightnessPercent(p) }
         val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val curV = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val vs = VSlider(context, "🔊", curV * 100 / maxV) { p ->
+        val vs = VSlider(context, "speaker", curV * 100 / maxV) { p ->
             am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(p * maxV / 100f), 0)
         }
         val slp1 = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
@@ -767,25 +760,25 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
 
         addView(
             rowOf(
-                cell("🔦", torchOn) { toggleTorch() },
-                cell("⏱", false) { open(AlarmClock.ACTION_SHOW_TIMERS) },
-                cell("🧮", false) { openCalculator() },
-                cell("📷", false) { launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
+                cell("torch", torchOn) { toggleTorch() },
+                cell("timer", false) { open(AlarmClock.ACTION_SHOW_TIMERS) },
+                cell("calc", false) { openCalculator() },
+                cell("camera", false) { launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
             )
         )
         addView(
             rowOf(
-                cell("📸", false) {
+                cell("shot", false) {
                     global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
                 },
-                cell("🔍", false) {
+                cell("qr", false) {
                     onClose()
                     BarService.instance?.readQr()
                 },
-                cell("🔒", false) {
+                cell("lock", false) {
                     global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
                 },
-                cell("⏰", false) { open(AlarmClock.ACTION_SHOW_ALARMS) }
+                cell("alarm", false) { open(AlarmClock.ACTION_SHOW_ALARMS) }
             )
         )
 
@@ -795,22 +788,22 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         more.background = cardBg(26)
         more.addView(
             rowOf(
-                cell("📍", false, 48, h = 60) { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
-                cell("🌐", false, 48, h = 60) { open(Settings.ACTION_WIRELESS_SETTINGS) },
-                cell("🔋", false, 48, h = 60) { open(Settings.ACTION_BATTERY_SAVER_SETTINGS) },
-                cell("🌓", false, 48, h = 60) { open(Settings.ACTION_DISPLAY_SETTINGS) }
+                cell("pin", false, 48, h = 60) { open(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+                cell("globe", false, 48, h = 60) { open(Settings.ACTION_WIRELESS_SETTINGS) },
+                cell("battery", false, 48, h = 60) { open(Settings.ACTION_BATTERY_SAVER_SETTINGS) },
+                cell("contrast", false, 48, h = 60) { open(Settings.ACTION_DISPLAY_SETTINGS) }
             )
         )
         more.addView(
             rowOf(
-                cell("🔠", false, 48, h = 60) { open(Settings.ACTION_DISPLAY_SETTINGS) },
-                cell("📞", false, 48, h = 60) {
+                cell("font", false, 48, h = 60) { open(Settings.ACTION_DISPLAY_SETTINGS) },
+                cell("phone", false, 48, h = 60) {
                     cycleVib("ring", AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 },
-                cell("💬", false, 48, h = 60) {
+                cell("chat", false, 48, h = 60) {
                     cycleVib("notif", AudioAttributes.USAGE_NOTIFICATION)
                 },
-                cell("⚙", false, 48, h = 60) { open(Settings.ACTION_SETTINGS) }
+                cell("gear", false, 48, h = 60) { open(Settings.ACTION_SETTINGS) }
             )
         )
         val mlp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
