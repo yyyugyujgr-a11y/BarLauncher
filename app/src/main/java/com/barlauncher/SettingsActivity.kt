@@ -51,6 +51,9 @@ class SettingsActivity : Activity() {
         addSwitch("إظهار شريط البحث", "showSearch", Prefs.showSearch(this))
         addSlider("شفافية الموسيقى واللوحة (%)", "panelOpacity", 30, 100, Prefs.panelOpacity(this))
 
+        section("الستار")
+        addSlider("شفافية الستار (%)", "shadeOpacity", 10, 100, Prefs.shadeOpacity(this))
+
         section("الموسيقى")
         addSlider("مدة الظهور (ثوانٍ)", "musicSeconds", 2, 20, Prefs.musicSeconds(this))
 
@@ -91,6 +94,7 @@ class SettingsActivity : Activity() {
                 Prefs.setInt(c, "appsCount", 5)
                 Prefs.setInt(c, "swipeDistance", 30)
                 Prefs.setInt(c, "panelOpacity", 90)
+                Prefs.setInt(c, "shadeOpacity", 90)
                 Prefs.setBool(c, "handleVisible", true)
                 Prefs.setBool(c, "showLabels", true)
                 Prefs.setBool(c, "circleIcons", false)
