@@ -48,6 +48,39 @@ class MainActivity : Activity() {
         return (v * resources.displayMetrics.density).toInt()
     }
 
+    private fun offerWifiPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "إذن الموقع متاح؛ ارجع وافتح بطاقة الواي فاي", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("عرض شبكات الواي فاي")
+            .setMessage("يطلب أندرويد إذن الموقع الدقيق لقراءة أسماء الشبكات القريبة. يُستخدم هنا لعرضها في البطاقة. فعّل خدمة الموقع أيضاً، ثم ارجع وافتح بطاقة الواي فاي. إذا سبق أن رفضت الإذن نهائياً، يمكنك منحه من معلومات التطبيق.")
+            .setPositiveButton("متابعة") { _, _ ->
+                requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    4202
+                )
+            }
+            .setNeutralButton("معلومات التطبيق") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                })
+            }
+            .setNegativeButton("لاحقاً", null)
+            .show()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("request_wifi_permission", false)) {
+            intent.removeExtra("request_wifi_permission")
+            offerWifiPermission()
+        }
+    }
+
     private fun offerMusicPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
 
@@ -106,7 +139,7 @@ class MainActivity : Activity() {
             Toast.makeText(
                 this,
                 if (granted) {
-                    "تم منح إذن الصوت؛ بقيت إضافة كود التفاعل"
+                    "تم منح إذن الصوت؛ يمكنك تجربة تفاعل الستار مع الموسيقى"
                 } else {
                     "لم يُمنح إذن الصوت؛ ستبقى المنزلقات بحركتها الحالية"
                 },
@@ -573,7 +606,10 @@ class MainActivity : Activity() {
             hideNav()
         }
 
-        if (savedInstanceState == null) {
+        if (intent.getBooleanExtra("request_wifi_permission", false)) {
+            intent.removeExtra("request_wifi_permission")
+            offerWifiPermission()
+        } else if (savedInstanceState == null) {
             offerMusicPermission()
         }
     }
