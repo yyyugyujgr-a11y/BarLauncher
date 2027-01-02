@@ -60,7 +60,7 @@
         <service
             android:name=".BarService"
             android:exported="true"
-            android:label="BarLauncher"
+            android:label="BarLauncher - الخط الأبيض"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -68,6 +68,19 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/bar_service" />
+        </service>
+
+        <service
+            android:name=".ShadeService"
+            android:exported="true"
+            android:label="BarLauncher - الستار"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/shade_service_config" />
         </service>
 
     </application>
