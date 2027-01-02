@@ -2,6 +2,7 @@ package com.barlauncher
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -12,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -30,6 +32,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -47,6 +50,8 @@ class BarService : AccessibilityService() {
     private var appsPanel: View? = null
     private var resultPanel: View? = null
     private var pill: View? = null
+    private var lockView: View? = null
+    private var lockDismissed = false
     private var receiverOn = false
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
@@ -56,6 +61,10 @@ class BarService : AccessibilityService() {
 
     private val lockReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action == Intent.ACTION_SCREEN_OFF) {
+                lockDismissed = false
+                hideLock()
+            }
             updateLock()
             handler.postDelayed({ updateLock() }, 600)
         }
@@ -77,7 +86,101 @@ class BarService : AccessibilityService() {
             hideMusic()
             hideApps()
             hideResult()
+            showLock()
+        } else {
+            lockDismissed = false
+            hideLock()
         }
+    }
+
+    private fun showLock() {
+        if (lockView != null || lockDismissed) return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val root = FrameLayout(this)
+        var ok = false
+        try {
+            val d = WallpaperManager.getInstance(this).drawable
+            if (d != null) {
+                root.background = d
+                ok = true
+            }
+        } catch (e: Exception) {
+        }
+        if (!ok) root.setBackgroundColor(Color.BLACK)
+        val dim = View(this)
+        dim.setBackgroundColor(Color.parseColor("#55000000"))
+        root.addView(dim, FrameLayout.LayoutParams(-1, -1))
+
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        val date = TextClock(this)
+        date.format12Hour = "EEEE d MMMM"
+        date.format24Hour = "EEEE d MMMM"
+        date.textSize = 19f
+        date.setTextColor(Color.parseColor("#E6FFFFFF"))
+        date.gravity = Gravity.CENTER
+        val clock = TextClock(this)
+        clock.format12Hour = "h:mm"
+        clock.format24Hour = "H:mm"
+        clock.textSize = 88f
+        clock.typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+        clock.setTextColor(Color.WHITE)
+        clock.gravity = Gravity.CENTER
+        col.addView(date)
+        col.addView(clock)
+        val clp = FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        clp.topMargin = dp(90)
+        root.addView(col, clp)
+
+        val hint = TextView(this)
+        hint.text = "اسحب للأعلى للفتح"
+        hint.textSize = 14f
+        hint.setTextColor(Color.parseColor("#B3FFFFFF"))
+        val hlp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        hlp.bottomMargin = dp(48)
+        root.addView(hint, hlp)
+
+        var startY = 0f
+        root.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> startY = e.rawY
+                MotionEvent.ACTION_MOVE -> root.translationY = -Math.max(0f, startY - e.rawY)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (startY - e.rawY > dp(120)) {
+                        lockDismissed = true
+                        hideLock()
+                    } else {
+                        root.animate().translationY(0f).setDuration(150).start()
+                    }
+                }
+            }
+            true
+        }
+        val lp = WindowManager.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        try {
+            wm.addView(root, lp)
+            lockView = root
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun hideLock() {
+        val v = lockView ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try {
+            wm.removeView(v)
+        } catch (e: Exception) {
+        }
+        lockView = null
     }
 
     private fun refreshHandle() {
@@ -518,6 +621,7 @@ class BarService : AccessibilityService() {
         hideMusic()
         hideApps()
         hideResult()
+        hideLock()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         for (v in overlays) {
             try {
