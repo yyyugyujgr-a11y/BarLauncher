@@ -49,10 +49,6 @@ class SettingsActivity : Activity() {
         addSwitch("إظهار أسماء التطبيقات", "showLabels", Prefs.showLabels(this))
         addSwitch("أيقونات دائرية", "circleIcons", Prefs.circleIcons(this))
         addSwitch("إظهار شريط البحث", "showSearch", Prefs.showSearch(this))
-        addSlider("شفافية الموسيقى واللوحة (%)", "panelOpacity", 30, 100, Prefs.panelOpacity(this))
-
-        section("الستار")
-        addSlider("شفافية الستار (%)", "shadeOpacity", 10, 100, Prefs.shadeOpacity(this))
 
         section("الموسيقى")
         addSlider("مدة الظهور (ثوانٍ)", "musicSeconds", 2, 20, Prefs.musicSeconds(this))
@@ -61,6 +57,7 @@ class SettingsActivity : Activity() {
         addSlider("عدد التطبيقات الأخيرة", "appsCount", 3, 8, Prefs.appsCount(this))
         addSlider("مسافة سحب الخط الأبيض", "swipeDistance", 10, 100, Prefs.swipeDistance(this))
         addSwitch("إظهار الخط الأبيض", "handleVisible", Prefs.handleVisible(this))
+        addSlider("شفافية الخط الأبيض (%)", "panelOpacity", 30, 100, Prefs.panelOpacity(this))
 
         section("أدوات")
         addButton("📷 قارئ كلمة سر الواي فاي") {
@@ -94,7 +91,6 @@ class SettingsActivity : Activity() {
                 Prefs.setInt(c, "appsCount", 5)
                 Prefs.setInt(c, "swipeDistance", 30)
                 Prefs.setInt(c, "panelOpacity", 90)
-                Prefs.setInt(c, "shadeOpacity", 90)
                 Prefs.setBool(c, "handleVisible", true)
                 Prefs.setBool(c, "showLabels", true)
                 Prefs.setBool(c, "circleIcons", false)
