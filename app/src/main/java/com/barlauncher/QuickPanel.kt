@@ -1,5 +1,6 @@
 package com.barlauncher
 
+import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
@@ -9,10 +10,12 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -24,6 +27,7 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     private var torchOn = false
     private val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val handler = Handler(Looper.getMainLooper())
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -43,14 +47,28 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
     }
 
-    private fun open(action: String) {
+    private fun launch(i: Intent) {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            val i = Intent(action)
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(i)
         } catch (e: Exception) {
+            try {
+                val s = Intent(Settings.ACTION_SETTINGS)
+                s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(s)
+            } catch (e2: Exception) {
+            }
         }
         onClose()
+    }
+
+    private fun open(action: String) {
+        launch(Intent(action))
+    }
+
+    private fun global(action: Int) {
+        onClose()
+        handler.postDelayed({ BarService.instance?.performGlobalAction(action) }, 400)
     }
 
     private fun btOn(): Boolean {
@@ -99,6 +117,56 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         build()
     }
 
+    private fun dndOn(): Boolean {
+        return try {
+            nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun toggleDnd() {
+        if (nm.isNotificationPolicyAccessGranted) {
+            try {
+                nm.setInterruptionFilter(
+                    if (dndOn()) NotificationManager.INTERRUPTION_FILTER_ALL
+                    else NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                )
+            } catch (e: Exception) {
+            }
+            handler.postDelayed({ build() }, 300)
+        } else {
+            say("فعّل الإذن لتطبيق BarLauncher ثم ارجع")
+            open(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+        }
+    }
+
+    private fun rotateOn(): Boolean {
+        return try {
+            Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun toggleRotate() {
+        if (Settings.System.canWrite(context)) {
+            try {
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.ACCELEROMETER_ROTATION,
+                    if (rotateOn()) 0 else 1
+                )
+            } catch (e: Exception) {
+            }
+            build()
+        } else {
+            val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+            i.data = Uri.parse("package:" + context.packageName)
+            launch(i)
+        }
+    }
+
     private fun vibLevel(key: String): Int {
         return context.getSharedPreferences("barvib", Context.MODE_PRIVATE).getInt(key, 2)
     }
@@ -141,7 +209,13 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         build()
     }
 
-    private fun tile(icon: String, label: String, active: Boolean, click: () -> Unit): LinearLayout {
+    private fun tile(
+        icon: String,
+        label: String,
+        active: Boolean,
+        longAction: String? = null,
+        click: () -> Unit
+    ): LinearLayout {
         val t = LinearLayout(context)
         t.orientation = VERTICAL
         t.gravity = Gravity.CENTER
@@ -162,6 +236,12 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         t.addView(i)
         t.addView(l)
         t.setOnClickListener { click() }
+        if (longAction != null) {
+            t.setOnLongClickListener {
+                open(longAction)
+                true
+            }
+        }
         val lp = LayoutParams(0, dp(74), 1f)
         lp.setMargins(dp(4), dp(4), dp(4), dp(4))
         t.layoutParams = lp
@@ -201,8 +281,10 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
 
         addView(
             row(
-                tile("📶", "Wi-Fi", false) { open(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) },
-                tile("🔵", "بلوتوث", btOn()) { toggleBt() },
+                tile("📶", "Wi-Fi", false, Settings.ACTION_WIFI_SETTINGS) {
+                    open(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                },
+                tile("🔵", "بلوتوث", btOn(), Settings.ACTION_BLUETOOTH_SETTINGS) { toggleBt() },
                 tile("🔦", "الكشاف", torchOn) { toggleTorch() },
                 tile(soundIcon, soundLabel, mode != AudioManager.RINGER_MODE_NORMAL) { cycleSound() }
             )
@@ -227,6 +309,38 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
                     onClose()
                     BarService.instance?.readQr()
                 },
+                tile("🌙", "عدم الإزعاج", dndOn(), Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) {
+                    toggleDnd()
+                }
+            )
+        )
+        addView(
+            row(
+                tile("🔄", "التدوير", rotateOn()) { toggleRotate() },
+                tile("🔋", "توفير الطاقة", false) { open(Settings.ACTION_BATTERY_SAVER_SETTINGS) },
+                tile("📡", "النقطة الساخنة", false) { open("android.settings.TETHER_SETTINGS") },
+                tile("🌓", "الوضع الداكن", false) { open(Settings.ACTION_DISPLAY_SETTINGS) }
+            )
+        )
+        addView(
+            row(
+                tile("🔒", "قفل الشاشة", false) {
+                    global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+                },
+                tile("📷", "لقطة الشاشة", false) {
+                    global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+                },
+                tile("⏰", "المنبّه", false) { open(AlarmClock.ACTION_SHOW_ALARMS) },
+                tile("⏱", "المؤقّت", false) { open(AlarmClock.ACTION_SHOW_TIMERS) }
+            )
+        )
+        addView(
+            row(
+                tile("🧮", "الآلة الحاسبة", false) {
+                    launch(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR))
+                },
+                tile("🔠", "حجم الخط", false) { open(Settings.ACTION_DISPLAY_SETTINGS) },
+                spacer(),
                 spacer()
             )
         )
