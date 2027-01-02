@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
 import android.view.GestureDetector
@@ -47,6 +48,7 @@ class BarService : AccessibilityService() {
     private var quickPanel: View? = null
     private var resultPanel: View? = null
     private var pill: View? = null
+    private var backInd: TextView? = null
     private var receiverOn = false
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
@@ -64,6 +66,14 @@ class BarService : AccessibilityService() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private fun realMetrics(): DisplayMetrics {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(dm)
+        return dm
+    }
+
     private fun closeShade() {
         ShadeService.instance?.hideShade()
     }
@@ -79,6 +89,7 @@ class BarService : AccessibilityService() {
             hideApps()
             hideQuick()
             hideResult()
+            hideBackInd()
         }
     }
 
@@ -128,6 +139,59 @@ class BarService : AccessibilityService() {
         } catch (e: Exception) {
         }
         resultPanel = null
+    }
+
+    private fun showBackInd(left: Boolean, y: Int) {
+        hideBackInd()
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val t = TextView(this)
+        t.text = if (left) "‹" else "›"
+        t.textSize = 26f
+        t.gravity = Gravity.CENTER
+        t.setTextColor(Color.WHITE)
+        val bg = GradientDrawable()
+        bg.shape = GradientDrawable.OVAL
+        bg.setColor(Color.parseColor("#CC1C1C1E"))
+        bg.setStroke(dp(1), Color.parseColor("#55FFFFFF"))
+        t.background = bg
+        val lp = WindowManager.LayoutParams(
+            dp(48),
+            dp(48),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.TOP or Gravity.LEFT
+        lp.x = if (left) -dp(48) else realMetrics().widthPixels
+        lp.y = y - dp(24)
+        wm.addView(t, lp)
+        backInd = t
+    }
+
+    private fun moveBackInd(left: Boolean, d: Int, ready: Boolean) {
+        val t = backInd ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val lp = t.layoutParams as WindowManager.LayoutParams
+        lp.x = if (left) d - dp(48) else realMetrics().widthPixels - d
+        val bg = t.background as GradientDrawable
+        bg.setColor(if (ready) Color.WHITE else Color.parseColor("#CC1C1C1E"))
+        t.setTextColor(if (ready) Color.BLACK else Color.WHITE)
+        try {
+            wm.updateViewLayout(t, lp)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun hideBackInd() {
+        val t = backInd ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try {
+            wm.removeView(t)
+        } catch (e: Exception) {
+        }
+        backInd = null
     }
 
     private fun showResult(text: String, pass: String?) {
@@ -310,7 +374,7 @@ class BarService : AccessibilityService() {
         hideApps()
         hideQuick()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val bar = MediaBar(this)
+        val bar = MediaBar(this) { hideMusic() }
         val lp = WindowManager.LayoutParams(
             resources.displayMetrics.widthPixels - dp(32),
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -415,31 +479,41 @@ class BarService : AccessibilityService() {
         handler.postDelayed(hideAppsTask, 8000)
     }
 
-    private fun addEdge(side: Int, inward: Int) {
+    private fun addEdge(left: Boolean) {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val v = View(this)
+        val inward = if (left) 1 else -1
+        val maxD = dp(90)
         var startX = 0f
-        var done = false
         v.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                startX = e.rawX
-                done = false
-            } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
-                if (!done && (e.rawX - startX) * inward > dp(60)) {
-                    done = true
-                    performGlobalAction(GLOBAL_ACTION_BACK)
+            val dx = ((e.rawX - startX) * inward).toInt()
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.rawX
+                    showBackInd(left, e.rawY.toInt())
                 }
+                MotionEvent.ACTION_MOVE -> {
+                    val d = (Math.max(0, Math.min(dx, maxD)) * 0.7f).toInt()
+                    moveBackInd(left, d, dx >= dp(70))
+                }
+                MotionEvent.ACTION_UP -> {
+                    hideBackInd()
+                    if (dx >= dp(70)) performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                MotionEvent.ACTION_CANCEL -> hideBackInd()
             }
             true
         }
         val lp = WindowManager.LayoutParams(
-            dp(16),
-            dp(300),
+            dp(20),
+            ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
-        lp.gravity = side or Gravity.CENTER_VERTICAL
+        lp.gravity = Gravity.TOP or (if (left) Gravity.LEFT else Gravity.RIGHT)
+        lp.y = dp(40)
         wm.addView(v, lp)
         overlays.add(v)
     }
@@ -516,8 +590,8 @@ class BarService : AccessibilityService() {
         val info = serviceInfo
         info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         serviceInfo = info
-        addEdge(Gravity.LEFT, 1)
-        addEdge(Gravity.RIGHT, -1)
+        addEdge(true)
+        addEdge(false)
         addHandle()
         if (!receiverOn) {
             val f = IntentFilter()
@@ -560,6 +634,7 @@ class BarService : AccessibilityService() {
         hideApps()
         hideQuick()
         hideResult()
+        hideBackInd()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         for (v in overlays) {
             try {
