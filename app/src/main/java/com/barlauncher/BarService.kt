@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
@@ -38,6 +39,7 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
+import java.io.File
 
 class BarService : AccessibilityService() {
     companion object {
@@ -51,6 +53,7 @@ class BarService : AccessibilityService() {
     private var pill: View? = null
     private var lockView: View? = null
     private var lockDismissed = false
+    private var lockPhotoIdx = 0
     private var receiverOn = false
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
@@ -93,6 +96,10 @@ class BarService : AccessibilityService() {
     }
 
     private fun showLock() {
+        if (!getSharedPreferences("barlock", MODE_PRIVATE).getBoolean("enabled", true)) {
+            hideLock()
+            return
+        }
         if (lockView != null || lockDismissed) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val root = FrameLayout(this)
@@ -100,6 +107,31 @@ class BarService : AccessibilityService() {
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(Color.parseColor("#1B2A49"), Color.parseColor("#3D2C5E"), Color.parseColor("#0F0F1A"))
         )
+
+        val photos = (File(filesDir, "lock").listFiles() ?: emptyArray<File>())
+            .filter { it.name.endsWith(".jpg") }
+            .sortedBy { it.name }
+        val photoView = ImageView(this)
+        photoView.scaleType = ImageView.ScaleType.CENTER_CROP
+        root.addView(photoView, FrameLayout.LayoutParams(-1, -1))
+        val showPhoto = {
+            if (photos.isNotEmpty()) {
+                if (lockPhotoIdx >= photos.size || lockPhotoIdx < 0) lockPhotoIdx = 0
+                try {
+                    photoView.setImageBitmap(BitmapFactory.decodeFile(photos[lockPhotoIdx].absolutePath))
+                } catch (e: Exception) {
+                }
+            }
+        }
+        showPhoto()
+        if (photos.isNotEmpty()) {
+            val dim = View(this)
+            dim.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#66000000"), Color.parseColor("#11000000"), Color.parseColor("#88000000"))
+            )
+            root.addView(dim, FrameLayout.LayoutParams(-1, -1))
+        }
 
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
@@ -123,6 +155,26 @@ class BarService : AccessibilityService() {
         clp.topMargin = dp(90)
         root.addView(col, clp)
 
+        val priv = LinearLayout(this)
+        priv.orientation = LinearLayout.VERTICAL
+        priv.gravity = Gravity.CENTER
+        priv.setPadding(dp(20), dp(24), dp(20), dp(24))
+        val pbg = GradientDrawable()
+        pbg.setColor(Color.parseColor("#55000000"))
+        pbg.cornerRadius = dp(28).toFloat()
+        pbg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+        priv.background = pbg
+        val ptxt = TextView(this)
+        ptxt.text = "لا توجد رسائل ولا موسيقى الآن"
+        ptxt.textSize = 15f
+        ptxt.setTextColor(Color.WHITE)
+        ptxt.gravity = Gravity.CENTER
+        priv.addView(ptxt)
+        priv.visibility = View.GONE
+        val plp = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        plp.setMargins(dp(20), 0, dp(20), dp(110))
+        root.addView(priv, plp)
+
         val hint = TextView(this)
         hint.text = "اسحب للأعلى للفتح"
         hint.textSize = 14f
@@ -131,17 +183,54 @@ class BarService : AccessibilityService() {
         hlp.bottomMargin = dp(48)
         root.addView(hint, hlp)
 
+        val hidePriv = Runnable { priv.visibility = View.GONE }
+        val detector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (e.rawY > resources.displayMetrics.heightPixels * 0.7f) {
+                        if (priv.visibility == View.VISIBLE) {
+                            priv.visibility = View.GONE
+                            priv.removeCallbacks(hidePriv)
+                        } else {
+                            priv.visibility = View.VISIBLE
+                            priv.removeCallbacks(hidePriv)
+                            priv.postDelayed(hidePriv, 10000)
+                        }
+                    }
+                    return true
+                }
+            }
+        )
+
+        var startX = 0f
         var startY = 0f
         root.setOnTouchListener { _, e ->
+            detector.onTouchEvent(e)
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> startY = e.rawY
-                MotionEvent.ACTION_MOVE -> root.translationY = -Math.max(0f, startY - e.rawY)
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.rawX
+                    startY = e.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val up = startY - e.rawY
+                    val sx = Math.abs(e.rawX - startX)
+                    if (up > sx) root.translationY = -Math.max(0f, up)
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (startY - e.rawY > dp(120)) {
+                    val up = startY - e.rawY
+                    val dxs = e.rawX - startX
+                    if (up > dp(120) && up > Math.abs(dxs)) {
                         lockDismissed = true
                         hideLock()
                     } else {
                         root.animate().translationY(0f).setDuration(150).start()
+                        if (photos.size > 1 && Math.abs(dxs) > dp(80) && Math.abs(dxs) > Math.abs(up)) {
+                            lockPhotoIdx = if (dxs < 0) lockPhotoIdx + 1 else lockPhotoIdx - 1
+                            if (lockPhotoIdx >= photos.size) lockPhotoIdx = 0
+                            if (lockPhotoIdx < 0) lockPhotoIdx = photos.size - 1
+                            showPhoto()
+                        }
                     }
                 }
             }
