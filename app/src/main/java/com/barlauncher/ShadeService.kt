@@ -54,12 +54,13 @@ class ShadeService : AccessibilityService() {
         shadePanel = null
     }
 
-    private fun showShade() {
+    private fun showShade(controlCenter: Boolean) {
         if (shadePanel != null) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val dm = resources.displayMetrics
         val maxH = dm.heightPixels * 78 / 100
         val panel = ShadePanel(this) { hideShade() }
+        panel.setMode(controlCenter)
         val sv = object : android.widget.ScrollView(this) {
             override fun onMeasure(w: Int, h: Int) {
                 super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
@@ -69,11 +70,21 @@ class ShadeService : AccessibilityService() {
         sv.addView(panel)
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.parseColor("#66000000"))
-        val slp = FrameLayout.LayoutParams(
-            dm.widthPixels - dp(16),
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        )
+        val slp: FrameLayout.LayoutParams
+        if (controlCenter) {
+            slp = FrameLayout.LayoutParams(
+                dm.widthPixels * 78 / 100,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.RIGHT
+            )
+            slp.rightMargin = dp(8)
+        } else {
+            slp = FrameLayout.LayoutParams(
+                dm.widthPixels - dp(16),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            )
+        }
         slp.topMargin = dp(36)
         root.addView(sv, slp)
         root.setOnTouchListener { _, e ->
@@ -98,15 +109,18 @@ class ShadeService : AccessibilityService() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val v = View(this)
         var startY = 0f
+        var startX = 0f
         var done = false
         v.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                 startY = e.rawY
+                startX = e.rawX
                 done = false
             } else if (e.actionMasked == MotionEvent.ACTION_MOVE) {
                 if (!done && e.rawY - startY > dp(40)) {
                     done = true
-                    showShade()
+                    val w = resources.displayMetrics.widthPixels
+                    showShade(startX > w / 2f)
                 }
             }
             true
