@@ -17,6 +17,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -34,12 +35,7 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
 
     init {
         orientation = VERTICAL
-        setPadding(dp(10), dp(10), dp(10), dp(10))
-        val bg = GradientDrawable()
-        bg.setColor(Color.argb(Prefs.panelOpacity(context) * 255 / 100, 20, 20, 20))
-        bg.cornerRadius = dp(28).toFloat()
-        bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
-        background = bg
+        setPadding(dp(2), dp(2), dp(2), dp(2))
         build()
     }
 
@@ -69,6 +65,28 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     private fun global(action: Int) {
         onClose()
         handler.postDelayed({ BarService.instance?.performGlobalAction(action) }, 400)
+    }
+
+    private fun openCalculator() {
+        val pm = context.packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val found = try {
+            pm.queryIntentActivities(main, 0).firstOrNull {
+                val p = it.activityInfo.packageName.lowercase()
+                val n = it.loadLabel(pm).toString().lowercase()
+                p.contains("calc") || n.contains("calc") || n.contains("حاسب")
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (found != null) {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            i.setClassName(found.activityInfo.packageName, found.activityInfo.name)
+            launch(i)
+        } else {
+            say("لم أجد تطبيق الآلة الحاسبة")
+            onClose()
+        }
     }
 
     private fun btOn(): Boolean {
@@ -218,23 +236,30 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
     ): LinearLayout {
         val t = LinearLayout(context)
         t.orientation = VERTICAL
-        t.gravity = Gravity.CENTER
+        t.gravity = Gravity.CENTER_HORIZONTAL
+        t.setPadding(0, dp(4), 0, dp(2))
+
+        val circle = TextView(context)
+        circle.text = icon
+        circle.textSize = 22f
+        circle.gravity = Gravity.CENTER
         val bg = GradientDrawable()
-        bg.setColor(if (active) Color.parseColor("#994DD0C4") else Color.parseColor("#33FFFFFF"))
-        bg.cornerRadius = dp(18).toFloat()
-        t.background = bg
-        val i = TextView(context)
-        i.text = icon
-        i.textSize = 22f
-        i.gravity = Gravity.CENTER
+        bg.shape = GradientDrawable.OVAL
+        bg.setColor(if (active) Color.parseColor("#CC4DD0C4") else Color.parseColor("#33FFFFFF"))
+        circle.background = bg
+        t.addView(circle, LayoutParams(dp(54), dp(54)))
+
         val l = TextView(context)
         l.text = label
         l.textSize = 10f
-        l.setTextColor(Color.WHITE)
+        l.setTextColor(Color.parseColor("#E6FFFFFF"))
         l.gravity = Gravity.CENTER
-        l.maxLines = 1
-        t.addView(i)
-        t.addView(l)
+        l.maxLines = 2
+        l.ellipsize = TextUtils.TruncateAt.END
+        val llp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        llp.topMargin = dp(4)
+        t.addView(l, llp)
+
         t.setOnClickListener { click() }
         if (longAction != null) {
             t.setOnLongClickListener {
@@ -242,17 +267,13 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
                 true
             }
         }
-        val lp = LayoutParams(0, dp(74), 1f)
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-        t.layoutParams = lp
+        t.layoutParams = LayoutParams(0, dp(92), 1f)
         return t
     }
 
     private fun spacer(): View {
         val v = View(context)
-        val lp = LayoutParams(0, dp(74), 1f)
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-        v.layoutParams = lp
+        v.layoutParams = LayoutParams(0, dp(92), 1f)
         return v
     }
 
@@ -336,9 +357,7 @@ class QuickPanel(context: Context, private val onClose: () -> Unit) : LinearLayo
         )
         addView(
             row(
-                tile("🧮", "الآلة الحاسبة", false) {
-                    launch(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR))
-                },
+                tile("🧮", "الآلة الحاسبة", false) { openCalculator() },
                 tile("🔠", "حجم الخط", false) { open(Settings.ACTION_DISPLAY_SETTINGS) },
                 spacer(),
                 spacer()
