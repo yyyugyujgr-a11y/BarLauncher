@@ -2,7 +2,6 @@ package com.barlauncher
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
-import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -97,19 +96,10 @@ class BarService : AccessibilityService() {
         if (lockView != null || lockDismissed) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val root = FrameLayout(this)
-        var ok = false
-        try {
-            val d = WallpaperManager.getInstance(this).drawable
-            if (d != null) {
-                root.background = d
-                ok = true
-            }
-        } catch (e: Exception) {
-        }
-        if (!ok) root.setBackgroundColor(Color.BLACK)
-        val dim = View(this)
-        dim.setBackgroundColor(Color.parseColor("#55000000"))
-        root.addView(dim, FrameLayout.LayoutParams(-1, -1))
+        root.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#1B2A49"), Color.parseColor("#3D2C5E"), Color.parseColor("#0F0F1A"))
+        )
 
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
