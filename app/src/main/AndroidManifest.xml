@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <queries>
         <intent>
@@ -35,6 +40,12 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="إعدادات اللانشر" />
+
+        <activity
+            android:name=".WifiScanActivity"
+            android:exported="false"
+            android:label="قارئ واي فاي"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
 
         <service
             android:name=".MediaListener"
