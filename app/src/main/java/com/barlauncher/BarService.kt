@@ -49,13 +49,14 @@ class BarService : AccessibilityService() {
     private var appsPanel: View? = null
     private var resultPanel: View? = null
     private var pill: View? = null
-    private var backInd: TextView? = null
+    private var backInd: View? = null
     private var receiverOn = false
     private val recent = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { hideMusic() }
     private val hideAppsTask = Runnable { hideApps() }
     private val hideResultTask = Runnable { hideResult() }
+    private val hideBackTask = Runnable { hideBackInd() }
 
     private val lockReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
@@ -129,58 +130,51 @@ class BarService : AccessibilityService() {
         resultPanel = null
     }
 
-    private fun showBackInd(left: Boolean, y: Int) {
+    private fun showBackInd(left: Boolean) {
         hideBackInd()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val t = TextView(this)
-        t.text = if (left) "‹" else "›"
-        t.textSize = 26f
-        t.gravity = Gravity.CENTER
-        t.setTextColor(Color.WHITE)
-        val bg = GradientDrawable()
-        bg.shape = GradientDrawable.OVAL
-        bg.setColor(Color.parseColor("#CC1C1C1E"))
-        bg.setStroke(dp(1), Color.parseColor("#55FFFFFF"))
-        t.background = bg
+        val v = View(this)
+        v.background = GradientDrawable(
+            if (left) GradientDrawable.Orientation.LEFT_RIGHT else GradientDrawable.Orientation.RIGHT_LEFT,
+            intArrayOf(Color.parseColor("#AA000000"), Color.TRANSPARENT)
+        )
+        v.alpha = 0f
         val lp = WindowManager.LayoutParams(
-            dp(48),
-            dp(48),
+            1,
+            ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
-        lp.gravity = Gravity.TOP or Gravity.LEFT
-        lp.x = if (left) -dp(48) else realMetrics().widthPixels
-        lp.y = y - dp(24)
-        wm.addView(t, lp)
-        backInd = t
+        lp.gravity = Gravity.TOP or (if (left) Gravity.LEFT else Gravity.RIGHT)
+        try {
+            wm.addView(v, lp)
+            backInd = v
+            handler.postDelayed(hideBackTask, 2500)
+        } catch (e: Exception) {
+        }
     }
 
-    private fun moveBackInd(left: Boolean, d: Int, ready: Boolean, y: Int, progress: Float) {
-        val t = backInd ?: return
+    private fun moveBackInd(c: Int, ready: Boolean, progress: Float) {
+        val v = backInd ?: return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val lp = t.layoutParams as WindowManager.LayoutParams
-        lp.x = if (left) d - dp(48) else realMetrics().widthPixels - d
-        lp.y = y - dp(24)
-        t.alpha = 0.4f + 0.6f * progress
-        t.scaleX = 0.7f + 0.3f * progress
-        t.scaleY = 0.7f + 0.3f * progress
-        val bg = t.background as GradientDrawable
-        bg.setColor(if (ready) Color.WHITE else Color.parseColor("#CC1C1C1E"))
-        t.setTextColor(if (ready) Color.BLACK else Color.WHITE)
+        val lp = v.layoutParams as WindowManager.LayoutParams
+        lp.width = Math.max(1, (c * 1.8f).toInt())
+        v.alpha = if (ready) 1f else 0.3f + 0.6f * progress
         try {
-            wm.updateViewLayout(t, lp)
+            wm.updateViewLayout(v, lp)
         } catch (e: Exception) {
         }
     }
 
     private fun hideBackInd() {
-        val t = backInd ?: return
+        handler.removeCallbacks(hideBackTask)
+        val v = backInd ?: return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         try {
-            wm.removeView(t)
+            wm.removeView(v)
         } catch (e: Exception) {
         }
         backInd = null
@@ -455,7 +449,7 @@ class BarService : AccessibilityService() {
                     vt?.recycle()
                     vt = VelocityTracker.obtain()
                     vt?.addMovement(e)
-                    showBackInd(left, e.rawY.toInt())
+                    showBackInd(left)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     vt?.addMovement(e)
@@ -465,7 +459,7 @@ class BarService : AccessibilityService() {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
                     wasReady = ready
-                    moveBackInd(left, (c * 0.7f).toInt(), ready, e.rawY.toInt(), c / maxD.toFloat())
+                    moveBackInd(c, ready, c / maxD.toFloat())
                 }
                 MotionEvent.ACTION_UP -> {
                     vt?.addMovement(e)
@@ -487,7 +481,7 @@ class BarService : AccessibilityService() {
             true
         }
         val lp = WindowManager.LayoutParams(
-            dp(20),
+            dp(36),
             ViewGroup.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
