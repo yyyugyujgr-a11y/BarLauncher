@@ -3,6 +3,5 @@
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
-    android:canTakeScreenshot="true"
-    android:description="@string/bar_service_desc"
+    android:description="@string/shade_service_desc"
     android:notificationTimeout="100" />
