@@ -28,7 +28,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 
-class MediaBar(context: Context) : LinearLayout(context) {
+class MediaBar(context: Context, private val onClose: () -> Unit = {}) : LinearLayout(context) {
     private val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val comp = ComponentName(context, MediaListener::class.java)
@@ -65,6 +65,24 @@ class MediaBar(context: Context) : LinearLayout(context) {
         } catch (e: SecurityException) {
             null
         }
+    }
+
+    private fun openPlayer() {
+        val c = controller() ?: return
+        var ok = false
+        try {
+            c.sessionActivity?.send()
+            ok = c.sessionActivity != null
+        } catch (e: Exception) {
+        }
+        if (!ok) {
+            val i = context.packageManager.getLaunchIntentForPackage(c.packageName)
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(i)
+            }
+        }
+        onClose()
     }
 
     private fun sendKey(code: Int) {
@@ -112,6 +130,7 @@ class MediaBar(context: Context) : LinearLayout(context) {
                 o.setRoundRect(0, 0, v.width, v.height, dp(20).toFloat())
             }
         }
+        art.setOnClickListener { openPlayer() }
         val artLp = LayoutParams(dp(130), dp(130))
         artLp.gravity = Gravity.CENTER_HORIZONTAL
         addView(art, artLp)
@@ -127,6 +146,9 @@ class MediaBar(context: Context) : LinearLayout(context) {
                 val i = Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(i)
+                onClose()
+            } else {
+                openPlayer()
             }
         }
         val tlp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
